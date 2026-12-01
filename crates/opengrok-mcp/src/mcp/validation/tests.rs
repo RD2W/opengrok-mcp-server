@@ -381,6 +381,241 @@ fn suggest_validates_project() {
 }
 
 #[test]
+fn list_directory_rejects_root_and_relative_paths() {
+    let params = ListDirectoryParams { path: "/".into() };
+    assert_eq!(
+        params.validate(),
+        Err(error("path", "must not be the source root"))
+    );
+
+    let params = ListDirectoryParams {
+        path: "proj/src".into(),
+    };
+    assert_eq!(params.validate(), Err(error("path", "must start with '/'")));
+
+    let params = ListDirectoryParams {
+        path: "/proj/src".into(),
+    };
+    assert!(params.validate().is_ok());
+}
+
+#[test]
+fn get_file_content_rejects_bad_project_segment() {
+    let params = GetFileContentParams {
+        project: "A/B".into(),
+        path: "/src/main.c".into(),
+    };
+    assert_eq!(
+        params.validate(),
+        Err(error(
+            "project",
+            "must not contain '/', '..' or a backslash"
+        ))
+    );
+
+    let params = GetFileContentParams {
+        project: "sample-project".into(),
+        path: "../main.c".into(),
+    };
+    assert_eq!(
+        params.validate(),
+        Err(error("path", "must not contain '..' segments"))
+    );
+
+    let params = GetFileContentParams {
+        project: "sample-project".into(),
+        path: "/src/main.c".into(),
+    };
+    assert!(params.validate().is_ok());
+}
+
+#[test]
+fn history_max_is_bounded() {
+    let params = GetHistoryParams {
+        path: "/proj/src/main.c".into(),
+        start: None,
+        max: Some(1001),
+        with_files: None,
+    };
+    assert_eq!(
+        params.validate(),
+        Err(error("max", "must be between 1 and 1000"))
+    );
+
+    let params = GetHistoryParams {
+        path: "/proj/src/main.c".into(),
+        start: None,
+        max: Some(0),
+        with_files: None,
+    };
+    assert_eq!(
+        params.validate(),
+        Err(error("max", "must be between 1 and 1000"))
+    );
+
+    let params = GetHistoryParams {
+        path: "/proj/src/main.c".into(),
+        start: Some(0),
+        max: Some(1000),
+        with_files: Some(true),
+    };
+    assert!(params.validate().is_ok());
+}
+
+#[test]
+fn repo_property_field_is_whitelisted() {
+    let params = GetRepoPropertyParams {
+        field: "owner".into(),
+        repository: "/proj".into(),
+    };
+    assert_eq!(
+        params.validate(),
+        Err(error(
+            "field",
+            "must be one of: type, branch, working, remote, parent, currentVersion, historyEnabled"
+        ))
+    );
+
+    let params = GetRepoPropertyParams {
+        field: "currentVersion".into(),
+        repository: "/proj".into(),
+    };
+    assert!(params.validate().is_ok());
+}
+
+#[test]
+fn source_root_file_params_reject_invalid_paths() {
+    let params = GetFileDefinitionsParams { path: "/".into() };
+    assert_eq!(
+        params.validate(),
+        Err(error("path", "must not be the source root"))
+    );
+
+    let params = GetFileGenreParams {
+        path: "proj/src/main.c".into(),
+    };
+    assert_eq!(params.validate(), Err(error("path", "must start with '/'")));
+
+    let params = GetAnnotationParams {
+        path: "/proj/../etc/passwd".into(),
+    };
+    assert_eq!(
+        params.validate(),
+        Err(error("path", "must not contain '..' segments"))
+    );
+
+    let params = GetFileDefinitionsParams {
+        path: "/proj/src/main.c".into(),
+    };
+    assert!(params.validate().is_ok());
+    let params = GetFileGenreParams {
+        path: "/proj/src/main.c".into(),
+    };
+    assert!(params.validate().is_ok());
+    let params = GetAnnotationParams {
+        path: "/proj/src/main.c".into(),
+    };
+    assert!(params.validate().is_ok());
+}
+
+#[test]
+fn list_project_files_accepts_project_root() {
+    let params = ListProjectFilesParams {
+        project: "sample-project".into(),
+        path: "/".into(),
+    };
+    assert!(params.validate().is_ok());
+
+    let params = ListProjectFilesParams {
+        project: "sample-project".into(),
+        path: "/src".into(),
+    };
+    assert!(params.validate().is_ok());
+
+    let params = ListProjectFilesParams {
+        project: "sample-project".into(),
+        path: "../src".into(),
+    };
+    assert_eq!(
+        params.validate(),
+        Err(error("path", "must not contain '..' segments"))
+    );
+
+    let params = ListProjectFilesParams {
+        project: "A/B".into(),
+        path: "/".into(),
+    };
+    assert_eq!(
+        params.validate(),
+        Err(error(
+            "project",
+            "must not contain '/', '..' or a backslash"
+        ))
+    );
+}
+
+#[test]
+fn project_scoped_params_validate_url_segments() {
+    let params = ListProjectReposParams {
+        project: "A/B".into(),
+    };
+    assert_eq!(
+        params.validate(),
+        Err(error(
+            "project",
+            "must not contain '/', '..' or a backslash"
+        ))
+    );
+
+    let params = GetGroupProjectsParams { group: "..".into() };
+    assert_eq!(
+        params.validate(),
+        Err(error("group", "must not contain '/', '..' or a backslash"))
+    );
+
+    let params = GetGroupProjectsParams {
+        group: "sample-group".into(),
+    };
+    assert!(params.validate().is_ok());
+}
+
+#[test]
+fn project_property_params_validate_segments_and_name() {
+    let params = GetProjectPropertyParams {
+        project: "sample-project".into(),
+        name: "  ".into(),
+    };
+    assert_eq!(params.validate(), Err(error("name", "must not be empty")));
+
+    let params = GetProjectPropertyParams {
+        project: "sample-project".into(),
+        name: "a/b".into(),
+    };
+    assert_eq!(
+        params.validate(),
+        Err(error("name", "must not contain '/', '..' or a backslash"))
+    );
+
+    let params = GetProjectPropertyParams {
+        project: "../project".into(),
+        name: "description".into(),
+    };
+    assert_eq!(
+        params.validate(),
+        Err(error(
+            "project",
+            "must not contain '/', '..' or a backslash"
+        ))
+    );
+
+    let params = GetProjectPropertyParams {
+        project: "sample-project".into(),
+        name: "description".into(),
+    };
+    assert!(params.validate().is_ok());
+}
+
+#[test]
 fn search_structs_reject_empty_primary_fields() {
     let cases = [
         (

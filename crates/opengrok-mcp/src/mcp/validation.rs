@@ -13,8 +13,11 @@
 #![allow(dead_code)]
 
 use crate::mcp::tools::{
-    AdvancedSearchParams, SearchCodeParams, SearchDefinitionParams, SearchFilePathParams,
-    SearchHistoryParams, SearchReferencesParams, SuggestParams,
+    AdvancedSearchParams, GetAnnotationParams, GetFileContentParams, GetFileDefinitionsParams,
+    GetFileGenreParams, GetGroupProjectsParams, GetHistoryParams, GetProjectPropertyParams,
+    GetRepoPropertyParams, ListDirectoryParams, ListProjectFilesParams, ListProjectReposParams,
+    SearchCodeParams, SearchDefinitionParams, SearchFilePathParams, SearchHistoryParams,
+    SearchReferencesParams, SuggestParams,
 };
 
 /// Upper bound for the `max_results` argument.
@@ -356,6 +359,100 @@ impl Validate for SuggestParams {
             return Err(invalid("caret", "must not exceed the input length"));
         }
         Ok(())
+    }
+}
+
+/// Values accepted by the `field` argument of `get_repo_property`.
+const REPO_PROPERTY_FIELDS: [&str; 7] = [
+    "type",
+    "branch",
+    "working",
+    "remote",
+    "parent",
+    "currentVersion",
+    "historyEnabled",
+];
+
+// -- Content, history and metadata tools ------------------------------------
+
+impl Validate for GetFileContentParams {
+    fn validate(&self) -> Result<(), String> {
+        validate_url_segment("project", &self.project)?;
+        validate_project_relative_path("path", &self.path)
+    }
+}
+
+impl Validate for GetFileDefinitionsParams {
+    fn validate(&self) -> Result<(), String> {
+        validate_source_root_path("path", &self.path)
+    }
+}
+
+impl Validate for GetFileGenreParams {
+    fn validate(&self) -> Result<(), String> {
+        validate_source_root_path("path", &self.path)
+    }
+}
+
+impl Validate for ListDirectoryParams {
+    fn validate(&self) -> Result<(), String> {
+        validate_source_root_path("path", &self.path)
+    }
+}
+
+impl Validate for GetHistoryParams {
+    fn validate(&self) -> Result<(), String> {
+        validate_source_root_path("path", &self.path)?;
+        if let Some(max) = self.max {
+            validate_max_results("max", max)?;
+        }
+        // `start` is a `u32`, so its range is enforced by the type.
+        Ok(())
+    }
+}
+
+impl Validate for GetAnnotationParams {
+    fn validate(&self) -> Result<(), String> {
+        validate_source_root_path("path", &self.path)
+    }
+}
+
+impl Validate for ListProjectFilesParams {
+    fn validate(&self) -> Result<(), String> {
+        validate_url_segment("project", &self.project)?;
+        // The project root is a valid directory, so `/` is accepted here.
+        validate_project_relative_path("path", &self.path)
+    }
+}
+
+impl Validate for ListProjectReposParams {
+    fn validate(&self) -> Result<(), String> {
+        validate_url_segment("project", &self.project)
+    }
+}
+
+impl Validate for GetGroupProjectsParams {
+    fn validate(&self) -> Result<(), String> {
+        validate_url_segment("group", &self.group)
+    }
+}
+
+impl Validate for GetProjectPropertyParams {
+    fn validate(&self) -> Result<(), String> {
+        validate_url_segment("project", &self.project)?;
+        validate_url_segment("name", &self.name)
+    }
+}
+
+impl Validate for GetRepoPropertyParams {
+    fn validate(&self) -> Result<(), String> {
+        if !REPO_PROPERTY_FIELDS.contains(&self.field.as_str()) {
+            return Err(invalid(
+                "field",
+                &format!("must be one of: {}", REPO_PROPERTY_FIELDS.join(", ")),
+            ));
+        }
+        validate_source_root_path("repository", &self.repository)
     }
 }
 
