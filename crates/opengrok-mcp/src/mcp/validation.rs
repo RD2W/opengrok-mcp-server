@@ -1,0 +1,187 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Maxim Krutovercev (RD2W) <mkrutovercev@yandex.ru>
+
+//! Argument validation for MCP tool parameters.
+//!
+//! Handlers validate their parameters before building an OpenGrok request, so
+//! invalid or unsafe arguments fail fast with a stable, user-facing message
+//! instead of reaching the server. The helpers in this module are shared by
+//! the per-parameter [`Validate`] implementations.
+
+// The trait and helpers are consumed by the per-struct implementations added
+// in the following tasks; until then no non-test code calls them.
+#![allow(dead_code)]
+
+/// Upper bound for the `max_results` argument.
+const MAX_RESULTS_LIMIT: u32 = 1000;
+
+/// Upper bound for the `max_hits_per_file` argument.
+const MAX_HITS_PER_FILE_LIMIT: u32 = 1000;
+
+/// Values accepted by the `sort` argument.
+const SORT_VALUES: [&str; 3] = ["relevancy", "fullpath", "lastmodtime"];
+
+/// Validates a tool argument struct before it is used to build a request.
+pub(crate) trait Validate {
+    /// Returns a user-facing error message when the arguments are invalid.
+    fn validate(&self) -> Result<(), String>;
+}
+
+/// Builds the uniform `invalid argument` message.
+fn invalid(field: &str, reason: &str) -> String {
+    format!("invalid argument '{field}': {reason}")
+}
+
+/// Rejects empty or whitespace-only values.
+pub(crate) fn require_non_empty(field: &str, value: &str) -> Result<(), String> {
+    if value.trim().is_empty() {
+        return Err(invalid(field, "must not be empty"));
+    }
+    Ok(())
+}
+
+/// Rejects control characters, which are never meaningful in tool arguments.
+pub(crate) fn reject_control(field: &str, value: &str) -> Result<(), String> {
+    if value.chars().any(char::is_control) {
+        return Err(invalid(field, "must not contain control characters"));
+    }
+    Ok(())
+}
+
+/// Returns `true` when the path contains a `..` segment.
+fn has_parent_segment(value: &str) -> bool {
+    value.split('/').any(|segment| segment == "..")
+}
+
+/// Validates an absolute path relative to the OpenGrok source root.
+pub(crate) fn validate_source_root_path(field: &str, value: &str) -> Result<(), String> {
+    require_non_empty(field, value)?;
+    reject_control(field, value)?;
+    if !value.starts_with('/') {
+        return Err(invalid(field, "must start with '/'"));
+    }
+    if value == "/" {
+        return Err(invalid(field, "must not be the source root"));
+    }
+    if has_parent_segment(value) {
+        return Err(invalid(field, "must not contain '..' segments"));
+    }
+    Ok(())
+}
+
+/// Validates a path relative to a project root.
+pub(crate) fn validate_project_relative_path(field: &str, value: &str) -> Result<(), String> {
+    require_non_empty(field, value)?;
+    reject_control(field, value)?;
+    if has_parent_segment(value) {
+        return Err(invalid(field, "must not contain '..' segments"));
+    }
+    Ok(())
+}
+
+/// Validates a value that is embedded as a single URL path segment.
+pub(crate) fn validate_url_segment(field: &str, value: &str) -> Result<(), String> {
+    require_non_empty(field, value)?;
+    if value.contains('/') || value.contains("..") || value.contains('\\') {
+        return Err(invalid(field, "must not contain '/', '..' or a backslash"));
+    }
+    Ok(())
+}
+
+/// Checks that Lucene grouping delimiters are balanced and not escaped.
+///
+/// A backslash escapes the next character, so escaped delimiters are ignored.
+/// Outside a double-quoted phrase, `"`, `(`, `[` and `{` open a group and their
+/// closing counterparts close it; the first misplaced or unclosed delimiter is
+/// reported. Inside a quoted phrase only an unescaped `"` is significant, so
+/// parentheses and brackets that appear in the phrase are literal.
+pub(crate) fn validate_lucene(field: &str, value: &str) -> Result<(), String> {
+    let mut open = Vec::new();
+    let mut escaped = false;
+    let mut in_quote = false;
+
+    for ch in value.chars() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+
+        match ch {
+            '\\' => escaped = true,
+            '"' => in_quote = !in_quote,
+            _ if in_quote => {}
+            '(' | '[' | '{' => open.push(ch),
+            ')' | ']' | '}' => {
+                let opener = match ch {
+                    ')' => '(',
+                    ']' => '[',
+                    _ => '{',
+                };
+                if open.last() == Some(&opener) {
+                    open.pop();
+                } else {
+                    return Err(invalid(field, &format!("contains an unbalanced '{ch}'")));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    if let Some(opener) = open.first() {
+        return Err(invalid(
+            field,
+            &format!("contains an unbalanced '{opener}'"),
+        ));
+    }
+    if in_quote {
+        return Err(invalid(field, "contains an unbalanced '\"'"));
+    }
+    Ok(())
+}
+
+/// Validates the `max_results` argument.
+pub(crate) fn validate_max_results(field: &str, value: u32) -> Result<(), String> {
+    if !(1..=MAX_RESULTS_LIMIT).contains(&value) {
+        return Err(invalid(
+            field,
+            &format!("must be between 1 and {MAX_RESULTS_LIMIT}"),
+        ));
+    }
+    Ok(())
+}
+
+/// Validates the `max_hits_per_file` argument, where zero means unlimited.
+pub(crate) fn validate_max_hits_per_file(field: &str, value: u32) -> Result<(), String> {
+    if value > MAX_HITS_PER_FILE_LIMIT {
+        return Err(invalid(
+            field,
+            &format!("must be between 0 and {MAX_HITS_PER_FILE_LIMIT}"),
+        ));
+    }
+    Ok(())
+}
+
+/// Validates the `start` pagination argument.
+pub(crate) fn validate_start(field: &str, value: i64) -> Result<(), String> {
+    if !(0..=i64::from(u32::MAX)).contains(&value) {
+        return Err(invalid(
+            field,
+            &format!("must be between 0 and {}", u32::MAX),
+        ));
+    }
+    Ok(())
+}
+
+/// Validates the `sort` argument.
+pub(crate) fn validate_sort(value: &str) -> Result<(), String> {
+    if !SORT_VALUES.contains(&value) {
+        return Err(invalid(
+            "sort",
+            &format!("must be one of: {}", SORT_VALUES.join(", ")),
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;
