@@ -74,6 +74,19 @@ fn descriptions_state_argument_contracts() {
         property_description::<AdvancedSearchParams>("start").contains("non-negative"),
         "start description must state that it is non-negative",
     );
+
+    for description in [
+        property_description::<SearchDefinitionParams>("project"),
+        property_description::<SearchReferencesParams>("project"),
+        property_description::<SearchFilePathParams>("project"),
+        property_description::<SearchHistoryParams>("project"),
+        property_description::<AdvancedSearchParams>("project"),
+    ] {
+        assert!(
+            description.contains("empty = all"),
+            "optional project description must state the empty-means-all contract: {description}",
+        );
+    }
 }
 
 #[test]

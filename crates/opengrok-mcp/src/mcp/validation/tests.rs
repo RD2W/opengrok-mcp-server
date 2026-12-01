@@ -430,6 +430,18 @@ fn get_file_content_rejects_bad_project_segment() {
 }
 
 #[test]
+fn required_project_rejects_blank_value() {
+    let params = GetFileContentParams {
+        project: "  ".into(),
+        path: "/src/main.rs".into(),
+    };
+    assert_eq!(
+        params.validate(),
+        Err(error("project", "must not be empty"))
+    );
+}
+
+#[test]
 fn history_max_is_bounded() {
     let params = GetHistoryParams {
         path: "/proj/src/main.c".into(),

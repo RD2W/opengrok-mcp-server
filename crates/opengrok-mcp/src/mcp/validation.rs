@@ -8,10 +8,6 @@
 //! instead of reaching the server. The helpers in this module are shared by
 //! the per-parameter [`Validate`] implementations.
 
-// The trait and helpers are consumed by the per-struct implementations added
-// in the following tasks; until then no non-test code calls them.
-#![allow(dead_code)]
-
 use crate::mcp::tools::{
     AdvancedSearchParams, GetAnnotationParams, GetFileContentParams, GetFileDefinitionsParams,
     GetFileGenreParams, GetGroupProjectsParams, GetHistoryParams, GetProjectPropertyParams,
@@ -200,8 +196,13 @@ pub(crate) fn validate_sort(value: &str) -> Result<(), String> {
 // -- Per-parameter implementations -----------------------------------------
 
 /// Validates the optional `project` argument shared by the search tools.
+///
+/// An empty or whitespace-only value means "all projects", so it is accepted
+/// and skipped; the caller maps it to an empty project list.
 fn validate_optional_project(project: Option<&str>) -> Result<(), String> {
-    if let Some(project) = project {
+    if let Some(project) = project
+        && !project.trim().is_empty()
+    {
         validate_url_segment("project", project)?;
     }
     Ok(())

@@ -30,6 +30,7 @@ pub struct SearchCodeParams {
 pub struct SearchDefinitionParams {
     #[schemars(description = "Symbol name to find definitions for")]
     pub symbol: String,
+    #[schemars(description = "Project name (empty = all)")]
     #[serde(default)]
     pub project: Option<String>,
     #[schemars(description = "Maximum number of result documents (1-1000)")]
@@ -42,6 +43,7 @@ pub struct SearchDefinitionParams {
 pub struct SearchReferencesParams {
     #[schemars(description = "Symbol name to find references for")]
     pub symbol: String,
+    #[schemars(description = "Project name (empty = all)")]
     #[serde(default)]
     pub project: Option<String>,
     #[schemars(description = "Maximum number of result documents (1-1000)")]
@@ -54,6 +56,7 @@ pub struct SearchReferencesParams {
 pub struct SearchFilePathParams {
     #[schemars(description = "File path glob pattern (Lucene syntax)")]
     pub path: String,
+    #[schemars(description = "Project name (empty = all)")]
     #[serde(default)]
     pub project: Option<String>,
     #[schemars(description = "Maximum number of result documents (1-1000)")]
@@ -66,6 +69,7 @@ pub struct SearchFilePathParams {
 pub struct SearchHistoryParams {
     #[schemars(description = "History search query")]
     pub hist: String,
+    #[schemars(description = "Project name (empty = all)")]
     #[serde(default)]
     pub project: Option<String>,
     #[schemars(description = "Maximum number of result documents (1-1000)")]
@@ -94,7 +98,7 @@ pub struct AdvancedSearchParams {
     #[schemars(description = "File type filter")]
     #[serde(default)]
     pub file_type: Option<String>,
-    #[schemars(description = "Project name")]
+    #[schemars(description = "Project name (empty = all)")]
     #[serde(default)]
     pub project: Option<String>,
     #[schemars(description = "Maximum number of result documents (1-1000)")]
