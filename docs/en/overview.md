@@ -107,7 +107,7 @@ for local development and remote deployment.
 
 ## Current status
 
-**v1.2.2.** The core HTTP client, all 25 MCP tools, dual transport, caching, rate
+**v1.3.0.** The core HTTP client, all 25 MCP tools, dual transport, caching, rate
 limiting, TLS, MCP server-side token auth, health endpoints, and Docker packaging
-are implemented and covered by **185 tests**. Supports MCP 2026-07-28 protocol
+are implemented and covered by **365 test runs**. Supports MCP 2026-07-28 protocol
 (stateless Streamable HTTP, protocol negotiation) with legacy 2025-11-25 fallback.
