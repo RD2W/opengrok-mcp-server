@@ -359,8 +359,8 @@ impl OpengrokRepository for OpengrokClient {
 
     async fn list_directory(&self, path: &str) -> Result<Vec<DirectoryEntry>, DomainError> {
         let query: [(&str, &str); 1] = [("path", path)];
-        let dtos: Vec<DirectoryEntryDto> = self.get_json(API_LIST, &query).await?;
-        Ok(dtos.into_iter().map(Into::into).collect())
+        let dtos: Vec<Option<DirectoryEntryDto>> = self.get_json(API_LIST, &query).await?;
+        Ok(dtos.into_iter().flatten().map(Into::into).collect())
     }
 
     async fn list_indexed_projects(&self) -> Result<Vec<String>, DomainError> {
@@ -486,6 +486,8 @@ async fn ensure_success(response: reqwest::Response) -> Result<reqwest::Response
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    mod response_body_tests;
 
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::{TcpListener, TcpStream};
