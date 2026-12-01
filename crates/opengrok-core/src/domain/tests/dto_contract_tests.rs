@@ -85,3 +85,23 @@ fn history_entry_dto_accepts_missing_tags() {
     let entry: HistoryEntry = dto.into();
     assert!(entry.tags.is_empty());
 }
+
+#[test]
+fn file_definition_dto_keeps_present_signature() {
+    let dto: FileDefinitionDto = serde_json::from_str(
+        r#"{"type":"function","signature":"int foo()","text":"int foo()","symbol":"foo","lineStart":1,"lineEnd":3,"line":1,"namespace":"ns"}"#,
+    )
+    .unwrap();
+    let definition: FileDefinition = dto.into();
+    assert_eq!(definition.signature, "int foo()");
+}
+
+#[test]
+fn annotation_entry_dto_keeps_present_description() {
+    let dto: AnnotationEntryDto = serde_json::from_str(
+        r#"{"revision":"r1","author":"sample-author","description":"fix bug","version":"0/1"}"#,
+    )
+    .unwrap();
+    let entry: AnnotationEntry = dto.into();
+    assert_eq!(entry.description, "fix bug");
+}
