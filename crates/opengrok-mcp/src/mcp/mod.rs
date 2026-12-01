@@ -6,6 +6,7 @@
 mod server;
 pub mod tools;
 mod tools_impl;
+mod validation;
 
 pub use server::OpengrokServer;
 

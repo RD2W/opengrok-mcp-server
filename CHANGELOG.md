@@ -4,6 +4,68 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project aims to
 follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] — 2026-12-01
+
+### Added
+
+- **Argument validation for every parameterized MCP tool** — all 18 tools that
+  take parameters validate ranges and text before any request reaches OpenGrok.
+  `max_results` is limited to `1..=1000`, `max_hits_per_file` to `0..=1000`
+  (`0` means unlimited), and `start` to `0..=4294967295`. Invalid input fails
+  with a short `invalid argument '<field>': ...` message.
+- **Path hints in 404 errors** — a `404` caused by a path that does not start
+  with an indexed project now names up to 10 available project prefixes (with
+  `(and N more)` beyond that), attempts a case correction, and falls back to a
+  static explanation when the project list is unavailable. A `400` with
+  `File points to outside of source root` gets the static explanation only.
+- **Unknown argument fields rejected** — tool schemas declare
+  `additionalProperties: false` and deserialization uses `deny_unknown_fields`,
+  so a call carrying a field the tool does not define is refused.
+
+### Changed
+
+- **Sanitized OpenGrok error bodies** — HTTP errors now surface a short message
+  from the JSON `message` field, an HTML title/heading/paragraph, or a
+  300-character excerpt of the body. The full response body is written to the
+  debug log only.
+- **Query strings built with `reqwest`** — the hand-written `percent_encode`
+  path is gone; parameters are encoded from UTF-8 values and repeated
+  `projects` keys are emitted correctly.
+- **Optional search `project` accepts empty values** — an empty or
+  whitespace-only `project` means "all projects" for the search tools.
+- **Toolchain and dependencies** — MSRV is Rust 1.100
+  (`rust:1.100.1-alpine3.24`); `rmcp` 3.12, `lru` 0.19, and a refreshed
+  transitive dependency set. The unused `wiremock` dev-dependency was removed.
+- **Breaking input change:** clients that used to send legacy or extra fields
+  now receive a validation error instead of having those fields silently
+  ignored. Invalid `sort`, `suggest.field` and `get_repo_property.field` values
+  are also rejected instead of being silently ignored. Update tool calls to
+  send only the documented parameters and values.
+
+### Fixed
+
+- **OpenGrok response decoding** — accept `null` line counts, `null` directory
+  entries, `null` definition signatures, annotation descriptions and history
+  tags, an HTTP 200 with an empty or literal-`null` body from the history
+  endpoint, and history `tags` as a single string or an array. Empty tag
+  strings are dropped. Regression tests cover each wire shape.
+
+### Tests
+
+- Coverage for error summarisation, path hints, query encoding, validation
+  bounds, schema `additionalProperties: false`, validation wiring, and the
+  response-contract wire shapes. Total: **365 test runs** (162 core + 95 MCP
+  lib + 103 MCP bin + 5 CLI).
+
+### Documentation
+
+- New path convention and argument validation section in the EN/RU usage
+  guides: absolute `/PROJECT/path` paths, project-relative paths for
+  `get_file_content` and `list_project_files`, numeric bounds, and the
+  unknown-field rule.
+- Status/version references updated (v1.2.2 → v1.3.0, test count 185 → 365) in
+  the EN/RU overview, installation pages, and README.
+
 ## [1.2.2] — 2026-09-30
 
 ### Changed
@@ -237,6 +299,7 @@ All tools expose JSON Schema via `schemars` for MCP client consumption.
 
 Initial pre-release.
 
+[1.3.0]: https://github.com/RD2W/opengrok-mcp-server/releases/tag/v1.3.0
 [1.2.2]: https://github.com/RD2W/opengrok-mcp-server/releases/tag/v1.2.2
 [1.2.1]: https://github.com/RD2W/opengrok-mcp-server/releases/tag/v1.2.1
 [1.2.0]: https://github.com/RD2W/opengrok-mcp-server/releases/tag/v1.2.0

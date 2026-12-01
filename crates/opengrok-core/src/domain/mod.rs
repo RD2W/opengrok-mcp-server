@@ -340,7 +340,8 @@ pub struct FileDefinition {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct FileDefinitionDto {
     pub r#type: String,
-    pub signature: String,
+    #[serde(default)]
+    pub signature: Option<String>,
     pub text: String,
     pub symbol: String,
     #[serde(default)]
@@ -355,7 +356,7 @@ impl From<FileDefinitionDto> for FileDefinition {
     fn from(dto: FileDefinitionDto) -> Self {
         Self {
             def_type: dto.r#type,
-            signature: dto.signature,
+            signature: dto.signature.unwrap_or_default(),
             text: dto.text,
             symbol: dto.symbol,
             line_start: dto.line_start,
@@ -401,8 +402,9 @@ pub(crate) struct DirectoryEntryDto {
     #[serde(rename = "isDirectory")]
     pub is_directory: bool,
     #[serde(default)]
-    pub num_lines: u32,
-    pub loc: u32,
+    pub num_lines: Option<u32>,
+    #[serde(default)]
+    pub loc: Option<u32>,
     #[serde(default)]
     pub date: Option<i64>,
     #[serde(default)]
@@ -416,8 +418,8 @@ impl From<DirectoryEntryDto> for DirectoryEntry {
         Self {
             path: dto.path,
             is_directory: dto.is_directory,
-            num_lines: dto.num_lines,
-            loc: dto.loc,
+            num_lines: dto.num_lines.unwrap_or_default(),
+            loc: dto.loc.unwrap_or_default(),
             date: dto.date,
             description: dto.description,
             size: dto.size,
@@ -465,6 +467,13 @@ pub struct HistoryResponse {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub(crate) enum HistoryTagsDto {
+    Single(String),
+    Many(Vec<String>),
+}
+
+#[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct HistoryEntryDto {
     pub revision: String,
@@ -472,12 +481,12 @@ pub(crate) struct HistoryEntryDto {
     pub date: i64,
     pub message: String,
     #[serde(default)]
-    pub tags: Vec<String>,
+    pub tags: Option<HistoryTagsDto>,
     #[serde(default)]
     pub files: Vec<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct HistoryResponseDto {
     pub entries: Vec<HistoryEntryDto>,
@@ -486,21 +495,28 @@ pub(crate) struct HistoryResponseDto {
     pub total: u32,
 }
 
+impl From<HistoryEntryDto> for HistoryEntry {
+    fn from(dto: HistoryEntryDto) -> Self {
+        Self {
+            revision: dto.revision,
+            author: dto.author,
+            date: dto.date,
+            message: dto.message,
+            tags: match dto.tags {
+                Some(HistoryTagsDto::Single(s)) if !s.is_empty() => vec![s],
+                Some(HistoryTagsDto::Single(_)) => Vec::new(),
+                Some(HistoryTagsDto::Many(v)) => v.into_iter().filter(|s| !s.is_empty()).collect(),
+                None => Vec::new(),
+            },
+            files: dto.files,
+        }
+    }
+}
+
 impl From<HistoryResponseDto> for HistoryResponse {
     fn from(dto: HistoryResponseDto) -> Self {
         Self {
-            entries: dto
-                .entries
-                .into_iter()
-                .map(|e| HistoryEntry {
-                    revision: e.revision,
-                    author: e.author,
-                    date: e.date,
-                    message: e.message,
-                    tags: e.tags,
-                    files: e.files,
-                })
-                .collect(),
+            entries: dto.entries.into_iter().map(HistoryEntry::from).collect(),
             start: dto.start,
             count: dto.count,
             total: dto.total,
@@ -526,7 +542,8 @@ pub struct AnnotationEntry {
 pub(crate) struct AnnotationEntryDto {
     pub revision: String,
     pub author: String,
-    pub description: String,
+    #[serde(default)]
+    pub description: Option<String>,
     pub version: String,
 }
 
@@ -535,7 +552,7 @@ impl From<AnnotationEntryDto> for AnnotationEntry {
         Self {
             revision: dto.revision,
             author: dto.author,
-            description: dto.description,
+            description: dto.description.unwrap_or_default(),
             version: dto.version,
         }
     }
@@ -619,6 +636,8 @@ pub use traits::*;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    mod dto_contract_tests;
 
     // -- LineNumber deserialization -----------------------------------------
 

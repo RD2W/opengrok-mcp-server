@@ -245,6 +245,43 @@ The server exposes **25 tools** covering the full OpenGrok REST API.
 | `get_opengrok_version` | OpenGrok version string    | —              |
 | `health_check`         | Check OpenGrok liveness    | —              |
 
+### Path convention and argument validation
+
+Paths in the source tree are absolute and start with an indexed project:
+`/PROJECT/path/to/file`. For example:
+
+```
+Tool: list_directory
+path: "/sample-project/src"
+```
+
+`get_file_content` and `list_project_files` take the project separately and
+expect a path relative to that project root:
+
+```
+Tool: get_file_content
+project: "sample-project"
+path: "src/main.c"
+```
+
+Arguments are validated before any request reaches OpenGrok:
+
+- Unknown argument fields are rejected: schemas declare
+  `additionalProperties: false` and deserialization refuses extra keys.
+- `max_results` must be within `1..=1000`.
+- `max_hits_per_file` must be within `0..=1000` (`0` means unlimited).
+- `start` must be within `0..=4294967295`.
+- An invalid value returns a short `invalid argument '<field>': ...` message
+  and the tool call fails without contacting OpenGrok.
+
+For the search tools, `project` is optional: an empty or whitespace-only value
+means "all projects".
+
+When OpenGrok answers `404` because a path does not start with a project, the
+error lists up to 10 available project prefixes (for example,
+`path must start with an indexed project: /sample-project, ...`) instead of
+returning an HTML page.
+
 ### Result format
 
 All search results are returned as formatted text with:
@@ -261,8 +298,8 @@ Use the `start` parameter in `advanced_search` for offset-based pagination:
 
 ```
 Tool: advanced_search
-full: "init_boot_images"
-project: "aosp"
+full: "sample_symbol"
+project: "sample-project"
 start: 25
 ```
 

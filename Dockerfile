@@ -4,7 +4,7 @@
 # Multi-stage Docker build for opengrok-mcp
 
 # Stage 1: Build
-FROM rust:1.98.1-alpine3.24 AS builder
+FROM rust:1.100.1-alpine3.24 AS builder
 RUN apk add --no-cache musl-dev pkgconf upx
 WORKDIR /build
 
@@ -21,8 +21,8 @@ RUN mkdir -p crates/opengrok-core/src crates/opengrok-mcp/src && \
     echo 'fn main() {}' > crates/opengrok-mcp/src/main.rs && \
     echo '' > crates/opengrok-mcp/src/lib.rs && \
     echo '' > crates/opengrok-core/src/lib.rs && \
-    cargo build --release && \
-    rm -rf target/release/.fingerprint/opengrok-*
+    cargo build --release --locked && \
+    cargo clean --release -p opengrok-core -p opengrok-mcp
 COPY crates/opengrok-core/src crates/opengrok-core/src
 COPY crates/opengrok-mcp/src crates/opengrok-mcp/src
 RUN cargo build --release && \

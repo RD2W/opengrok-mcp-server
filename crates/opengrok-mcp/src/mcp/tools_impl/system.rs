@@ -16,13 +16,7 @@ pub async fn get_opengrok_version<R: OpengrokRepository + Send + Sync + 'static>
     _params: Parameters<NoParams>,
 ) -> CallToolResult {
     metrics().record_tool_call();
-    match server.service.get_opengrok_version().await {
-        Ok(text) => OpengrokServer::<R>::text_result(text),
-        Err(e) => {
-            metrics().record_tool_error();
-            OpengrokServer::<R>::error_result(e.to_string())
-        }
-    }
+    super::service_result::<R>(server.service.get_opengrok_version().await)
 }
 
 pub async fn get_index_time<R: OpengrokRepository + Send + Sync + 'static>(
@@ -30,13 +24,7 @@ pub async fn get_index_time<R: OpengrokRepository + Send + Sync + 'static>(
     _params: Parameters<NoParams>,
 ) -> CallToolResult {
     metrics().record_tool_call();
-    match server.service.get_index_time().await {
-        Ok(text) => OpengrokServer::<R>::text_result(text),
-        Err(e) => {
-            metrics().record_tool_error();
-            OpengrokServer::<R>::error_result(e.to_string())
-        }
-    }
+    super::service_result::<R>(server.service.get_index_time().await)
 }
 
 pub async fn health_check<R: OpengrokRepository + Send + Sync + 'static>(
@@ -44,11 +32,5 @@ pub async fn health_check<R: OpengrokRepository + Send + Sync + 'static>(
     _params: Parameters<NoParams>,
 ) -> CallToolResult {
     metrics().record_tool_call();
-    match server.service.health_check().await {
-        Ok(text) => OpengrokServer::<R>::text_result(text),
-        Err(e) => {
-            metrics().record_tool_error();
-            OpengrokServer::<R>::error_result(e.to_string())
-        }
-    }
+    super::service_result::<R>(server.service.health_check().await)
 }

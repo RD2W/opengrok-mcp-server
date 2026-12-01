@@ -18,6 +18,7 @@ use reqwest::Client;
 
 use crate::domain::*;
 
+use super::error_body::summarize_error_body;
 use super::tls::{self, TlsConfig};
 
 const API_PREFIX: &str = "/api/v1";
@@ -43,6 +44,14 @@ const HEADER_OCTET_STREAM: &str = "application/octet-stream";
 
 const MAX_BODY_TRUNCATION: usize = 500;
 const MAX_RESPONSE_BYTES: u64 = 50 * 1024 * 1024;
+
+/// Maximum number of project names listed in a "start with an indexed
+/// project" hint.
+const MAX_LISTED_PROJECTS: usize = 10;
+
+/// Hint for paths that cannot be matched against the indexed projects.
+const STATIC_PATH_HINT: &str =
+    "path must be source-root-relative and start with /PROJECT (e.g. /PROJECT/path/file.rs)";
 
 // ---------------------------------------------------------------------------
 // Auth configuration
@@ -157,33 +166,22 @@ impl OpengrokClient {
         path: &str,
         query: &[(&str, &str)],
     ) -> Result<reqwest::Response, DomainError> {
-        let base = self.api_url(path);
-        let url = if query.is_empty() {
-            base
-        } else {
-            let qs: String = query
-                .iter()
-                .map(|(k, v)| format!("{}={}", percent_encode(k), percent_encode(v)))
-                .collect::<Vec<_>>()
-                .join("&");
-            format!("{base}?{qs}")
-        };
-
-        let mut req = self.http.get(&url);
-        req = self.apply_auth(req);
+        let req = self.http.get(self.api_url(path)).query(query);
+        let req = self.apply_auth(req);
 
         let response = req.send().await?;
-        let response = ensure_success(response).await?;
+        let path_hint = Self::path_context(path, query);
+        let response = self.ensure_success(response, path_hint).await?;
 
         Ok(response)
     }
 
-    /// Sends a GET request and deserializes the JSON response.
-    async fn get_json<T: serde::de::DeserializeOwned>(
+    /// Sends a GET request and reads the response body, enforcing the size guard.
+    async fn get_response_body(
         &self,
         path: &str,
         query: &[(&str, &str)],
-    ) -> Result<T, DomainError> {
+    ) -> Result<String, DomainError> {
         let response = self.get(path, query).await?;
 
         if let Some(len) = response.content_length()
@@ -197,18 +195,155 @@ impl OpengrokClient {
             )));
         }
 
-        let body = response.text().await.map_err(|e| {
+        response.text().await.map_err(|e| {
             DomainError::Decode(serde_json::Error::io(io::Error::other(format!(
                 "failed to read response body: {e}"
             ))))
-        })?;
-        let value: T = serde_json::from_str(&body).map_err(|e| {
+        })
+    }
+
+    /// Deserializes a JSON body, mapping parse errors with a truncated excerpt.
+    fn decode_json<T: serde::de::DeserializeOwned>(body: &str) -> Result<T, DomainError> {
+        serde_json::from_str(body).map_err(|e| {
             let truncated: String = body.chars().take(MAX_BODY_TRUNCATION).collect();
             DomainError::Decode(serde_json::Error::io(io::Error::other(format!(
                 "JSON parse error: {e}\nRaw body ({MAX_BODY_TRUNCATION} chars): {truncated}"
             ))))
-        })?;
-        Ok(value)
+        })
+    }
+
+    /// Sends a GET request and deserializes the JSON response.
+    async fn get_json<T: serde::de::DeserializeOwned>(
+        &self,
+        path: &str,
+        query: &[(&str, &str)],
+    ) -> Result<T, DomainError> {
+        let body = self.get_response_body(path, query).await?;
+        Self::decode_json(&body)
+    }
+
+    /// Like [`get_json`], but treats an empty body as `T::default()`.
+    async fn get_json_or_default<T: serde::de::DeserializeOwned + Default>(
+        &self,
+        path: &str,
+        query: &[(&str, &str)],
+    ) -> Result<T, DomainError> {
+        let body = self.get_response_body(path, query).await?;
+        if body.trim().is_empty() || body.trim() == "null" {
+            return Ok(T::default());
+        }
+        Self::decode_json(&body)
+    }
+
+    /// Checks an HTTP response for a non-2xx status, consuming the body on error.
+    ///
+    /// The raw body is logged at `debug` level and summarized for the returned
+    /// error so that long or noisy error pages do not leak into tool output.
+    /// When the request carried a source-root-relative path, a hint explaining
+    /// how OpenGrok interprets that path is appended after the summary. The
+    /// 400 "outside of source root" hint is only added when such a path was
+    /// present, since it has no meaning for requests without one.
+    async fn ensure_success(
+        &self,
+        response: reqwest::Response,
+        path_hint: Option<&str>,
+    ) -> Result<reqwest::Response, DomainError> {
+        if !response.status().is_success() {
+            let status = response.status().as_u16();
+            let raw = response.text().await.unwrap_or_default();
+            tracing::debug!(status, body = %raw, "OpenGrok error response");
+            let mut message = summarize_error_body(&raw);
+            if let Some(hint) = self.error_hint(status, &message, path_hint).await {
+                message.push_str("; ");
+                message.push_str(&hint);
+            }
+            return Err(DomainError::HttpStatus { status, message });
+        }
+        Ok(response)
+    }
+
+    /// Builds a path hint for a failed request, if one applies.
+    ///
+    /// Only 404 (unknown path) and 400 (path outside the source root) carry
+    /// path-related hints; every other failure keeps just the body summary.
+    async fn error_hint(&self, status: u16, message: &str, path: Option<&str>) -> Option<String> {
+        match status {
+            404 => Some(self.not_found_hint(path?).await),
+            400 if path.is_some() && message.contains("outside of source root") => {
+                Some(STATIC_PATH_HINT.to_string())
+            }
+            _ => None,
+        }
+    }
+
+    /// Explains which part of a 404 path OpenGrok did not recognize.
+    ///
+    /// The first path segment is compared against the indexed projects. The
+    /// `/projects/indexed` lookup is best-effort: it runs only for a 404, it
+    /// bypasses the service cache and rate limiter, and its failure never masks
+    /// the original error. A failed lookup or an empty project list falls back
+    /// to the static hint.
+    async fn not_found_hint(&self, path: &str) -> String {
+        let Some(segment) = path.split('/').find(|s| !s.is_empty()) else {
+            return "path is not the source root; list a project directory instead".to_string();
+        };
+
+        let Ok(projects) = self.list_indexed_projects().await else {
+            return STATIC_PATH_HINT.to_string();
+        };
+        if projects.is_empty() {
+            return STATIC_PATH_HINT.to_string();
+        }
+
+        if projects.iter().any(|project| project == segment) {
+            return format!(
+                "path segment '/{segment}' is an indexed project; \
+                 check the path after '/{segment}'"
+            );
+        }
+
+        if let Some(matched) = projects
+            .iter()
+            .find(|project| project.eq_ignore_ascii_case(segment))
+        {
+            return format!(
+                "path segment '/{segment}' should be '/{matched}' \
+                 (project names are case-sensitive)"
+            );
+        }
+
+        let omitted = projects.len().saturating_sub(MAX_LISTED_PROJECTS);
+        let listed = projects
+            .iter()
+            .take(MAX_LISTED_PROJECTS)
+            .map(|project| format!("/{project}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        if omitted > 0 {
+            format!("path must start with an indexed project: {listed} (and {omitted} more)")
+        } else {
+            format!("path must start with an indexed project: {listed}")
+        }
+    }
+
+    /// Extracts the path-like query value that a hint can explain.
+    ///
+    /// Only endpoints that take a real source-root-relative path qualify.
+    /// `search` and `suggest` treat `path` as a Lucene filter or a partial
+    /// input, so their errors carry no hint.
+    fn path_context<'q>(endpoint: &str, query: &[(&str, &'q str)]) -> Option<&'q str> {
+        let key = if matches!(
+            endpoint,
+            API_LIST | API_FILE_DEFS | API_FILE_GENRE | API_HISTORY | API_ANNOTATION
+        ) {
+            "path"
+        } else if endpoint.starts_with(API_REPOSITORIES_PROPERTY) {
+            "repository"
+        } else {
+            return None;
+        };
+
+        query.iter().find(|(k, _)| *k == key).map(|(_, v)| *v)
     }
 
     /// Build query parameters from a [`SearchRequest`].
@@ -319,21 +454,19 @@ impl OpengrokRepository for OpengrokClient {
         path: &str,
     ) -> Result<FileContent, DomainError> {
         let source_path = Self::build_source_root_path(project, path);
-        let url = format!(
-            "{}?path={}",
-            self.api_url(API_FILE_CONTENT),
-            percent_encode(&source_path)
-        );
 
         let req = self
             .http
-            .get(&url)
+            .get(self.api_url(API_FILE_CONTENT))
+            .query(&[("path", source_path.as_str())])
             // Bypass genre check by accepting octet-stream
             .header(HEADER_ACCEPT, HEADER_OCTET_STREAM);
         let req = self.apply_auth(req);
 
         let response = req.send().await?;
-        let response = ensure_success(response).await?;
+        let response = self
+            .ensure_success(response, Some(source_path.as_str()))
+            .await?;
 
         let text = response.text().await?;
 
@@ -359,8 +492,8 @@ impl OpengrokRepository for OpengrokClient {
 
     async fn list_directory(&self, path: &str) -> Result<Vec<DirectoryEntry>, DomainError> {
         let query: [(&str, &str); 1] = [("path", path)];
-        let dtos: Vec<DirectoryEntryDto> = self.get_json(API_LIST, &query).await?;
-        Ok(dtos.into_iter().map(Into::into).collect())
+        let dtos: Vec<Option<DirectoryEntryDto>> = self.get_json(API_LIST, &query).await?;
+        Ok(dtos.into_iter().flatten().map(Into::into).collect())
     }
 
     async fn list_indexed_projects(&self) -> Result<Vec<String>, DomainError> {
@@ -382,7 +515,9 @@ impl OpengrokRepository for OpengrokClient {
         if let Some(v) = req.with_files {
             params.push(("withFiles", v.to_string()));
         }
-        let dto: HistoryResponseDto = self.get_json(API_HISTORY, &param_refs(&params)).await?;
+        let dto: HistoryResponseDto = self
+            .get_json_or_default(API_HISTORY, &param_refs(&params))
+            .await?;
         Ok(dto.into())
     }
 
@@ -458,27 +593,6 @@ fn param_refs<'a>(params: &'a [(&'a str, String)]) -> Vec<(&'a str, &'a str)> {
     params.iter().map(|(k, v)| (*k, v.as_str())).collect()
 }
 
-/// Minimal percent-encoding for URL query parameters.
-fn percent_encode(s: &str) -> String {
-    s.chars()
-        .map(|c| match c {
-            'A'..='Z' | 'a'..='z' | '0'..='9' | '-' | '_' | '.' | '~' | '/' | ':' => c.to_string(),
-            ' ' => "+".to_string(),
-            _ => format!("%{:02X}", c as u32),
-        })
-        .collect()
-}
-
-/// Check an HTTP response for a non-2xx status, consuming the body on error.
-async fn ensure_success(response: reqwest::Response) -> Result<reqwest::Response, DomainError> {
-    if !response.status().is_success() {
-        let status = response.status().as_u16();
-        let body = response.text().await.unwrap_or_default();
-        return Err(DomainError::HttpStatus { status, body });
-    }
-    Ok(response)
-}
-
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -486,6 +600,11 @@ async fn ensure_success(response: reqwest::Response) -> Result<reqwest::Response
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    mod error_hint_tests;
+    mod http_error_tests;
+    mod query_encoding_tests;
+    mod response_body_tests;
 
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::{TcpListener, TcpStream};
@@ -698,6 +817,7 @@ mod tests {
 
         tokio::spawn(async move {
             let (mut stream, _) = listener.accept().await.unwrap();
+            let (_first, _headers) = read_request(&mut stream).await;
             let resp = "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 21\r\n\r\ninternal server error";
             stream.write_all(resp.as_bytes()).await.unwrap();
             stream.shutdown().await.unwrap();
@@ -834,6 +954,7 @@ mod tests {
 
         tokio::spawn(async move {
             let (mut stream, _) = listener.accept().await.unwrap();
+            let (_first, _headers) = read_request(&mut stream).await;
             let resp = "HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\n\r\nnot found";
             stream.write_all(resp.as_bytes()).await.unwrap();
             stream.shutdown().await.unwrap();
@@ -899,7 +1020,7 @@ mod tests {
         tokio::spawn(async move {
             let (mut stream, _) = listener.accept().await.unwrap();
             let (first, _headers) = read_request(&mut stream).await;
-            assert!(first.contains("path=/src/main.rs"));
+            assert!(first.contains("path=%2Fsrc%2Fmain.rs"));
             assert!(first.contains("start=0"));
             assert!(first.contains("max=10"));
 
@@ -1252,6 +1373,7 @@ mod tests {
 
         tokio::spawn(async move {
             let (mut stream, _) = listener.accept().await.unwrap();
+            let (_first, _headers) = read_request(&mut stream).await;
             let resp = "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\n\r\n";
             stream.write_all(resp.as_bytes()).await.unwrap();
             stream.shutdown().await.unwrap();

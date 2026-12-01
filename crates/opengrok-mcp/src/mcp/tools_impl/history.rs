@@ -16,19 +16,16 @@ pub async fn get_history<R: OpengrokRepository + Send + Sync + 'static>(
     Parameters(params): Parameters<GetHistoryParams>,
 ) -> CallToolResult {
     metrics().record_tool_call();
+    if let Some(error) = super::validation_error::<R, _>(&params) {
+        return error;
+    }
     let req = HistoryRequest {
         path: params.path,
         start: params.start,
         max: params.max,
         with_files: params.with_files,
     };
-    match server.service.get_history(req).await {
-        Ok(text) => OpengrokServer::<R>::text_result(text),
-        Err(e) => {
-            metrics().record_tool_error();
-            OpengrokServer::<R>::error_result(e.to_string())
-        }
-    }
+    super::service_result::<R>(server.service.get_history(req).await)
 }
 
 pub async fn get_annotation<R: OpengrokRepository + Send + Sync + 'static>(
@@ -36,11 +33,8 @@ pub async fn get_annotation<R: OpengrokRepository + Send + Sync + 'static>(
     Parameters(params): Parameters<GetAnnotationParams>,
 ) -> CallToolResult {
     metrics().record_tool_call();
-    match server.service.get_annotation(&params.path).await {
-        Ok(text) => OpengrokServer::<R>::text_result(text),
-        Err(e) => {
-            metrics().record_tool_error();
-            OpengrokServer::<R>::error_result(e.to_string())
-        }
+    if let Some(error) = super::validation_error::<R, _>(&params) {
+        return error;
     }
+    super::service_result::<R>(server.service.get_annotation(&params.path).await)
 }
