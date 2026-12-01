@@ -474,7 +474,7 @@ pub(crate) struct HistoryEntryDto {
     pub date: i64,
     pub message: String,
     #[serde(default)]
-    pub tags: Vec<String>,
+    pub tags: Option<String>,
     #[serde(default)]
     pub files: Vec<String>,
 }
@@ -488,21 +488,23 @@ pub(crate) struct HistoryResponseDto {
     pub total: u32,
 }
 
+impl From<HistoryEntryDto> for HistoryEntry {
+    fn from(dto: HistoryEntryDto) -> Self {
+        Self {
+            revision: dto.revision,
+            author: dto.author,
+            date: dto.date,
+            message: dto.message,
+            tags: dto.tags.into_iter().collect(),
+            files: dto.files,
+        }
+    }
+}
+
 impl From<HistoryResponseDto> for HistoryResponse {
     fn from(dto: HistoryResponseDto) -> Self {
         Self {
-            entries: dto
-                .entries
-                .into_iter()
-                .map(|e| HistoryEntry {
-                    revision: e.revision,
-                    author: e.author,
-                    date: e.date,
-                    message: e.message,
-                    tags: e.tags,
-                    files: e.files,
-                })
-                .collect(),
+            entries: dto.entries.into_iter().map(HistoryEntry::from).collect(),
             start: dto.start,
             count: dto.count,
             total: dto.total,

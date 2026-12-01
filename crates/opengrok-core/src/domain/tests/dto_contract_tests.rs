@@ -55,3 +55,33 @@ fn annotation_entry_dto_accepts_null_description() {
     assert_eq!(entry.description, "");
     assert_eq!(entry.revision, "r1");
 }
+
+#[test]
+fn history_entry_dto_accepts_null_tags() {
+    let dto: HistoryEntryDto = serde_json::from_str(
+        r#"{"revision":"r1","author":"sample-author","date":1,"message":"m","tags":null,"files":[]}"#,
+    )
+    .unwrap();
+    let entry: HistoryEntry = dto.into();
+    assert!(entry.tags.is_empty());
+}
+
+#[test]
+fn history_entry_dto_accepts_string_tags() {
+    let dto: HistoryEntryDto = serde_json::from_str(
+        r#"{"revision":"r1","author":"sample-author","date":1,"message":"m","tags":"release","files":[]}"#,
+    )
+    .unwrap();
+    let entry: HistoryEntry = dto.into();
+    assert_eq!(entry.tags, vec!["release"]);
+}
+
+#[test]
+fn history_entry_dto_accepts_missing_tags() {
+    let dto: HistoryEntryDto = serde_json::from_str(
+        r#"{"revision":"r1","author":"sample-author","date":1,"message":"m"}"#,
+    )
+    .unwrap();
+    let entry: HistoryEntry = dto.into();
+    assert!(entry.tags.is_empty());
+}
