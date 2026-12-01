@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project aims to
 follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **OpenGrok response decoding** — accept `null` line counts, `null` directory
+  entries, `null` definition signatures, annotation descriptions and history
+  tags, an HTTP 200 with an empty or literal-`null` body from the history
+  endpoint, and history `tags` as a single string or an array. Empty tag
+  strings are dropped. Regression tests cover each wire shape.
+
 ## [1.2.2] — 2026-09-30
 
 ### Changed
