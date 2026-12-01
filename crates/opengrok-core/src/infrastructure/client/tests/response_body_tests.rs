@@ -95,3 +95,56 @@ async fn get_json_rejects_empty_body_for_other_endpoints() {
     let result: Result<Vec<String>, _> = client.get_json(API_PROJECTS_INDEXED, &[]).await;
     assert!(matches!(result, Err(DomainError::Decode(_))));
 }
+
+#[tokio::test]
+async fn get_history_accepts_literal_null_body() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+
+    // Server replies 200 OK with body `null` (Content-Length: 4).
+    tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let (_first, _headers) = read_request(&mut stream).await;
+        let body = "null";
+        let resp = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        stream.write_all(resp.as_bytes()).await.unwrap();
+        stream.shutdown().await.unwrap();
+    });
+
+    let client = test_client(addr.port());
+    let req = HistoryRequest {
+        path: "/src/main.rs".into(),
+        start: None,
+        max: None,
+        with_files: None,
+    };
+    let result = client.get_history(&req).await.unwrap();
+    assert!(result.entries.is_empty());
+    assert_eq!((result.start, result.count, result.total), (0, 0, 0));
+}
+
+#[tokio::test]
+async fn get_json_rejects_null_body_for_other_endpoints() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+
+    // Server replies 200 OK with body `null` (Content-Length: 4).
+    tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let (_first, _headers) = read_request(&mut stream).await;
+        let body = "null";
+        let resp = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        stream.write_all(resp.as_bytes()).await.unwrap();
+        stream.shutdown().await.unwrap();
+    });
+
+    let client = test_client(addr.port());
+    let result: Result<Vec<String>, _> = client.get_json(API_PROJECTS_INDEXED, &[]).await;
+    assert!(matches!(result, Err(DomainError::Decode(_))));
+}

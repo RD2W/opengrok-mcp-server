@@ -231,7 +231,7 @@ impl OpengrokClient {
         query: &[(&str, &str)],
     ) -> Result<T, DomainError> {
         let body = self.get_response_body(path, query).await?;
-        if body.trim().is_empty() {
+        if body.trim().is_empty() || body.trim() == "null" {
             return Ok(T::default());
         }
         Self::decode_json(&body)
