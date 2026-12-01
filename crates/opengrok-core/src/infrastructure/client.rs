@@ -166,20 +166,8 @@ impl OpengrokClient {
         path: &str,
         query: &[(&str, &str)],
     ) -> Result<reqwest::Response, DomainError> {
-        let base = self.api_url(path);
-        let url = if query.is_empty() {
-            base
-        } else {
-            let qs: String = query
-                .iter()
-                .map(|(k, v)| format!("{}={}", percent_encode(k), percent_encode(v)))
-                .collect::<Vec<_>>()
-                .join("&");
-            format!("{base}?{qs}")
-        };
-
-        let mut req = self.http.get(&url);
-        req = self.apply_auth(req);
+        let req = self.http.get(self.api_url(path)).query(query);
+        let req = self.apply_auth(req);
 
         let response = req.send().await?;
         let path_hint = Self::path_context(path, query);
@@ -455,15 +443,11 @@ impl OpengrokRepository for OpengrokClient {
         path: &str,
     ) -> Result<FileContent, DomainError> {
         let source_path = Self::build_source_root_path(project, path);
-        let url = format!(
-            "{}?path={}",
-            self.api_url(API_FILE_CONTENT),
-            percent_encode(&source_path)
-        );
 
         let req = self
             .http
-            .get(&url)
+            .get(self.api_url(API_FILE_CONTENT))
+            .query(&[("path", source_path.as_str())])
             // Bypass genre check by accepting octet-stream
             .header(HEADER_ACCEPT, HEADER_OCTET_STREAM);
         let req = self.apply_auth(req);
@@ -598,17 +582,6 @@ fn param_refs<'a>(params: &'a [(&'a str, String)]) -> Vec<(&'a str, &'a str)> {
     params.iter().map(|(k, v)| (*k, v.as_str())).collect()
 }
 
-/// Minimal percent-encoding for URL query parameters.
-fn percent_encode(s: &str) -> String {
-    s.chars()
-        .map(|c| match c {
-            'A'..='Z' | 'a'..='z' | '0'..='9' | '-' | '_' | '.' | '~' | '/' | ':' => c.to_string(),
-            ' ' => "+".to_string(),
-            _ => format!("%{:02X}", c as u32),
-        })
-        .collect()
-}
-
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -619,6 +592,7 @@ mod tests {
 
     mod error_hint_tests;
     mod http_error_tests;
+    mod query_encoding_tests;
     mod response_body_tests;
 
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -1035,7 +1009,7 @@ mod tests {
         tokio::spawn(async move {
             let (mut stream, _) = listener.accept().await.unwrap();
             let (first, _headers) = read_request(&mut stream).await;
-            assert!(first.contains("path=/src/main.rs"));
+            assert!(first.contains("path=%2Fsrc%2Fmain.rs"));
             assert!(first.contains("start=0"));
             assert!(first.contains("max=10"));
 
