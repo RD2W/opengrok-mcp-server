@@ -178,12 +178,12 @@ impl OpengrokClient {
         Ok(response)
     }
 
-    /// Sends a GET request and deserializes the JSON response.
-    async fn get_json<T: serde::de::DeserializeOwned>(
+    /// Sends a GET request and reads the response body, enforcing the size guard.
+    async fn get_response_body(
         &self,
         path: &str,
         query: &[(&str, &str)],
-    ) -> Result<T, DomainError> {
+    ) -> Result<String, DomainError> {
         let response = self.get(path, query).await?;
 
         if let Some(len) = response.content_length()
@@ -197,18 +197,44 @@ impl OpengrokClient {
             )));
         }
 
-        let body = response.text().await.map_err(|e| {
+        response.text().await.map_err(|e| {
             DomainError::Decode(serde_json::Error::io(io::Error::other(format!(
                 "failed to read response body: {e}"
             ))))
-        })?;
-        let value: T = serde_json::from_str(&body).map_err(|e| {
+        })
+    }
+
+    /// Deserializes a JSON body, mapping parse errors with a truncated excerpt.
+    fn decode_json<T: serde::de::DeserializeOwned>(body: &str) -> Result<T, DomainError> {
+        serde_json::from_str(body).map_err(|e| {
             let truncated: String = body.chars().take(MAX_BODY_TRUNCATION).collect();
             DomainError::Decode(serde_json::Error::io(io::Error::other(format!(
                 "JSON parse error: {e}\nRaw body ({MAX_BODY_TRUNCATION} chars): {truncated}"
             ))))
-        })?;
-        Ok(value)
+        })
+    }
+
+    /// Sends a GET request and deserializes the JSON response.
+    async fn get_json<T: serde::de::DeserializeOwned>(
+        &self,
+        path: &str,
+        query: &[(&str, &str)],
+    ) -> Result<T, DomainError> {
+        let body = self.get_response_body(path, query).await?;
+        Self::decode_json(&body)
+    }
+
+    /// Like [`get_json`], but treats an empty body as `T::default()`.
+    async fn get_json_or_default<T: serde::de::DeserializeOwned + Default>(
+        &self,
+        path: &str,
+        query: &[(&str, &str)],
+    ) -> Result<T, DomainError> {
+        let body = self.get_response_body(path, query).await?;
+        if body.trim().is_empty() {
+            return Ok(T::default());
+        }
+        Self::decode_json(&body)
     }
 
     /// Build query parameters from a [`SearchRequest`].
@@ -382,7 +408,9 @@ impl OpengrokRepository for OpengrokClient {
         if let Some(v) = req.with_files {
             params.push(("withFiles", v.to_string()));
         }
-        let dto: HistoryResponseDto = self.get_json(API_HISTORY, &param_refs(&params)).await?;
+        let dto: HistoryResponseDto = self
+            .get_json_or_default(API_HISTORY, &param_refs(&params))
+            .await?;
         Ok(dto.into())
     }
 

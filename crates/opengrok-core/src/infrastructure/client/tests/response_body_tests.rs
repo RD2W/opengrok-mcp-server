@@ -50,3 +50,48 @@ async fn list_directory_skips_middle_null_entry() {
     assert_eq!(entries[0].path, "/src/a.rs");
     assert_eq!(entries[1].path, "/src/b.rs");
 }
+
+#[tokio::test]
+async fn get_history_accepts_empty_body() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+
+    // Server replies 200 OK with Content-Length: 0 and no body.
+    tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let (_first, _headers) = read_request(&mut stream).await;
+        let resp = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n";
+        stream.write_all(resp.as_bytes()).await.unwrap();
+        stream.shutdown().await.unwrap();
+    });
+
+    let client = test_client(addr.port());
+    let req = HistoryRequest {
+        path: "/src/main.rs".into(),
+        start: None,
+        max: None,
+        with_files: None,
+    };
+    let result = client.get_history(&req).await.unwrap();
+    assert!(result.entries.is_empty());
+    assert_eq!((result.start, result.count, result.total), (0, 0, 0));
+}
+
+#[tokio::test]
+async fn get_json_rejects_empty_body_for_other_endpoints() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+
+    // Server replies 200 OK with Content-Length: 0 and no body.
+    tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let (_first, _headers) = read_request(&mut stream).await;
+        let resp = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n";
+        stream.write_all(resp.as_bytes()).await.unwrap();
+        stream.shutdown().await.unwrap();
+    });
+
+    let client = test_client(addr.port());
+    let result: Result<Vec<String>, _> = client.get_json(API_PROJECTS_INDEXED, &[]).await;
+    assert!(matches!(result, Err(DomainError::Decode(_))));
+}

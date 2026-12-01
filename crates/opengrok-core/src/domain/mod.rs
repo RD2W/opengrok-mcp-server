@@ -479,7 +479,7 @@ pub(crate) struct HistoryEntryDto {
     pub files: Vec<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct HistoryResponseDto {
     pub entries: Vec<HistoryEntryDto>,
