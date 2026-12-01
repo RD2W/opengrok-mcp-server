@@ -12,6 +12,11 @@
 // in the following tasks; until then no non-test code calls them.
 #![allow(dead_code)]
 
+use crate::mcp::tools::{
+    AdvancedSearchParams, SearchCodeParams, SearchDefinitionParams, SearchFilePathParams,
+    SearchHistoryParams, SearchReferencesParams, SuggestParams,
+};
+
 /// Upper bound for the `max_results` argument.
 const MAX_RESULTS_LIMIT: u32 = 1000;
 
@@ -80,8 +85,11 @@ pub(crate) fn validate_project_relative_path(field: &str, value: &str) -> Result
 }
 
 /// Validates a value that is embedded as a single URL path segment.
+///
+/// Control characters cannot appear in a path segment and are rejected first.
 pub(crate) fn validate_url_segment(field: &str, value: &str) -> Result<(), String> {
     require_non_empty(field, value)?;
+    reject_control(field, value)?;
     if value.contains('/') || value.contains("..") || value.contains('\\') {
         return Err(invalid(field, "must not contain '/', '..' or a backslash"));
     }
@@ -94,8 +102,11 @@ pub(crate) fn validate_url_segment(field: &str, value: &str) -> Result<(), Strin
 /// Outside a double-quoted phrase, `"`, `(`, `[` and `{` open a group and their
 /// closing counterparts close it; the first misplaced or unclosed delimiter is
 /// reported. Inside a quoted phrase only an unescaped `"` is significant, so
-/// parentheses and brackets that appear in the phrase are literal.
+/// parentheses and brackets that appear in the phrase are literal. Control
+/// characters are rejected before the scan.
 pub(crate) fn validate_lucene(field: &str, value: &str) -> Result<(), String> {
+    reject_control(field, value)?;
+
     let mut open = Vec::new();
     let mut escaped = false;
     let mut in_quote = false;
@@ -181,6 +192,171 @@ pub(crate) fn validate_sort(value: &str) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+// -- Per-parameter implementations -----------------------------------------
+
+/// Validates the optional `project` argument shared by the search tools.
+fn validate_optional_project(project: Option<&str>) -> Result<(), String> {
+    if let Some(project) = project {
+        validate_url_segment("project", project)?;
+    }
+    Ok(())
+}
+
+/// Validates the arguments shared by the single-field search tools.
+fn validate_search(
+    field: &str,
+    value: &str,
+    project: Option<&str>,
+    max_results: u32,
+) -> Result<(), String> {
+    require_non_empty(field, value)?;
+    validate_lucene(field, value)?;
+    validate_optional_project(project)?;
+    validate_max_results("max_results", max_results)
+}
+
+impl Validate for SearchCodeParams {
+    fn validate(&self) -> Result<(), String> {
+        validate_search(
+            "query",
+            &self.query,
+            self.project.as_deref(),
+            self.max_results,
+        )
+    }
+}
+
+impl Validate for SearchDefinitionParams {
+    fn validate(&self) -> Result<(), String> {
+        validate_search(
+            "symbol",
+            &self.symbol,
+            self.project.as_deref(),
+            self.max_results,
+        )
+    }
+}
+
+impl Validate for SearchReferencesParams {
+    fn validate(&self) -> Result<(), String> {
+        validate_search(
+            "symbol",
+            &self.symbol,
+            self.project.as_deref(),
+            self.max_results,
+        )
+    }
+}
+
+impl Validate for SearchFilePathParams {
+    fn validate(&self) -> Result<(), String> {
+        validate_search(
+            "path",
+            &self.path,
+            self.project.as_deref(),
+            self.max_results,
+        )
+    }
+}
+
+impl Validate for SearchHistoryParams {
+    fn validate(&self) -> Result<(), String> {
+        validate_search(
+            "hist",
+            &self.hist,
+            self.project.as_deref(),
+            self.max_results,
+        )
+    }
+}
+
+impl Validate for AdvancedSearchParams {
+    fn validate(&self) -> Result<(), String> {
+        let query_fields = [
+            ("full", self.full.as_deref()),
+            ("def", self.def.as_deref()),
+            ("symbol", self.symbol.as_deref()),
+            ("path", self.path.as_deref()),
+            ("hist", self.hist.as_deref()),
+        ];
+        for (field, value) in query_fields {
+            if let Some(value) = value {
+                require_non_empty(field, value)?;
+                validate_lucene(field, value)?;
+            }
+        }
+
+        if let Some(file_type) = &self.file_type {
+            require_non_empty("file_type", file_type)?;
+            reject_control("file_type", file_type)?;
+        }
+        validate_optional_project(self.project.as_deref())?;
+        validate_max_results("max_results", self.max_results)?;
+        if let Some(start) = self.start {
+            validate_start("start", start)?;
+        }
+        if let Some(max_hits_per_file) = self.max_hits_per_file {
+            validate_max_hits_per_file("max_hits_per_file", max_hits_per_file)?;
+        }
+        if let Some(sort) = &self.sort {
+            validate_sort(sort)?;
+        }
+
+        if query_fields.iter().all(|(_, value)| value.is_none()) {
+            return Err(invalid(
+                "search",
+                "at least one of full, def, symbol, path, hist is required",
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Values accepted by the `suggest` `field` argument.
+const SUGGEST_FIELDS: [&str; 6] = ["full", "defs", "refs", "path", "hist", "type"];
+
+impl Validate for SuggestParams {
+    fn validate(&self) -> Result<(), String> {
+        validate_url_segment("project", &self.project)?;
+        if !SUGGEST_FIELDS.contains(&self.field.as_str()) {
+            return Err(invalid(
+                "field",
+                &format!("must be one of: {}", SUGGEST_FIELDS.join(", ")),
+            ));
+        }
+
+        let inputs = [
+            ("full", self.full.as_deref()),
+            ("defs", self.defs.as_deref()),
+            ("refs", self.refs.as_deref()),
+            ("path", self.path.as_deref()),
+            ("file_type", self.file_type.as_deref()),
+        ];
+        for (field, value) in inputs {
+            if let Some(value) = value {
+                reject_control(field, value)?;
+            }
+        }
+
+        // `hist` has no matching input, so there is nothing to bound the caret
+        // against. Otherwise the bound counts characters, not UTF-8 bytes.
+        let caret_input = match self.field.as_str() {
+            "full" => self.full.as_deref(),
+            "defs" => self.defs.as_deref(),
+            "refs" => self.refs.as_deref(),
+            "path" => self.path.as_deref(),
+            "type" => self.file_type.as_deref(),
+            _ => None,
+        };
+        if let Some(input) = caret_input
+            && self.caret as usize > input.chars().count()
+        {
+            return Err(invalid("caret", "must not exceed the input length"));
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
