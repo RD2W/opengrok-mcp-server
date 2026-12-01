@@ -23,8 +23,8 @@ pub enum DomainError {
     InvalidProject(String),
 
     /// OpenGrok returned a non-2xx response.
-    #[error("opengrok: HTTP {status}: {body}")]
-    HttpStatus { status: u16, body: String },
+    #[error("opengrok: HTTP {status}: {message}")]
+    HttpStatus { status: u16, message: String },
 
     /// Network/transport error (DNS, TLS, timeout, connection refused).
     #[error("opengrok: network error: {0}")]

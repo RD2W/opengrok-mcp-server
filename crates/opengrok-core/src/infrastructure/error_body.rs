@@ -28,8 +28,6 @@ const EMPTY_REASON: &str = "empty response body";
 /// HTML pages yield their `title`/`h1`/`h2`/`p` text, and anything else is
 /// treated as plain text. Entities are decoded, whitespace is collapsed, and
 /// the result is bounded to [`MAX_SUMMARY_CHARS`] characters.
-// TODO(error-ux): remove this allowance once `HttpStatus` calls the summarizer.
-#[allow(dead_code)]
 pub(crate) fn summarize_error_body(body: &str) -> String {
     let trimmed = body.trim_start();
     let summary = if trimmed.starts_with('{') {

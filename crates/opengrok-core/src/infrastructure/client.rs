@@ -18,6 +18,7 @@ use reqwest::Client;
 
 use crate::domain::*;
 
+use super::error_body::summarize_error_body;
 use super::tls::{self, TlsConfig};
 
 const API_PREFIX: &str = "/api/v1";
@@ -173,7 +174,7 @@ impl OpengrokClient {
         req = self.apply_auth(req);
 
         let response = req.send().await?;
-        let response = ensure_success(response).await?;
+        let response = self.ensure_success(response).await?;
 
         Ok(response)
     }
@@ -235,6 +236,24 @@ impl OpengrokClient {
             return Ok(T::default());
         }
         Self::decode_json(&body)
+    }
+
+    /// Checks an HTTP response for a non-2xx status, consuming the body on error.
+    ///
+    /// The raw body is logged at `debug` level and summarized for the returned
+    /// error so that long or noisy error pages do not leak into tool output.
+    async fn ensure_success(
+        &self,
+        response: reqwest::Response,
+    ) -> Result<reqwest::Response, DomainError> {
+        if !response.status().is_success() {
+            let status = response.status().as_u16();
+            let raw = response.text().await.unwrap_or_default();
+            tracing::debug!(status, body = %raw, "OpenGrok error response");
+            let message = summarize_error_body(&raw);
+            return Err(DomainError::HttpStatus { status, message });
+        }
+        Ok(response)
     }
 
     /// Build query parameters from a [`SearchRequest`].
@@ -359,7 +378,7 @@ impl OpengrokRepository for OpengrokClient {
         let req = self.apply_auth(req);
 
         let response = req.send().await?;
-        let response = ensure_success(response).await?;
+        let response = self.ensure_success(response).await?;
 
         let text = response.text().await?;
 
@@ -497,16 +516,6 @@ fn percent_encode(s: &str) -> String {
         .collect()
 }
 
-/// Check an HTTP response for a non-2xx status, consuming the body on error.
-async fn ensure_success(response: reqwest::Response) -> Result<reqwest::Response, DomainError> {
-    if !response.status().is_success() {
-        let status = response.status().as_u16();
-        let body = response.text().await.unwrap_or_default();
-        return Err(DomainError::HttpStatus { status, body });
-    }
-    Ok(response)
-}
-
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -515,6 +524,7 @@ async fn ensure_success(response: reqwest::Response) -> Result<reqwest::Response
 mod tests {
     use super::*;
 
+    mod http_error_tests;
     mod response_body_tests;
 
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
