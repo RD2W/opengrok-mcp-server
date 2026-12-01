@@ -401,8 +401,9 @@ pub(crate) struct DirectoryEntryDto {
     #[serde(rename = "isDirectory")]
     pub is_directory: bool,
     #[serde(default)]
-    pub num_lines: u32,
-    pub loc: u32,
+    pub num_lines: Option<u32>,
+    #[serde(default)]
+    pub loc: Option<u32>,
     #[serde(default)]
     pub date: Option<i64>,
     #[serde(default)]
@@ -416,8 +417,8 @@ impl From<DirectoryEntryDto> for DirectoryEntry {
         Self {
             path: dto.path,
             is_directory: dto.is_directory,
-            num_lines: dto.num_lines,
-            loc: dto.loc,
+            num_lines: dto.num_lines.unwrap_or_default(),
+            loc: dto.loc.unwrap_or_default(),
             date: dto.date,
             description: dto.description,
             size: dto.size,
@@ -619,6 +620,8 @@ pub use traits::*;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    mod dto_contract_tests;
 
     // -- LineNumber deserialization -----------------------------------------
 
