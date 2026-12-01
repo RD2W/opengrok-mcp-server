@@ -45,6 +45,14 @@ const HEADER_OCTET_STREAM: &str = "application/octet-stream";
 const MAX_BODY_TRUNCATION: usize = 500;
 const MAX_RESPONSE_BYTES: u64 = 50 * 1024 * 1024;
 
+/// Maximum number of project names listed in a "start with an indexed
+/// project" hint.
+const MAX_LISTED_PROJECTS: usize = 10;
+
+/// Hint for paths that cannot be matched against the indexed projects.
+const STATIC_PATH_HINT: &str =
+    "path must be source-root-relative and start with /PROJECT (e.g. /PROJECT/path/file.rs)";
+
 // ---------------------------------------------------------------------------
 // Auth configuration
 // ---------------------------------------------------------------------------
@@ -174,7 +182,8 @@ impl OpengrokClient {
         req = self.apply_auth(req);
 
         let response = req.send().await?;
-        let response = self.ensure_success(response).await?;
+        let path_hint = Self::path_context(path, query);
+        let response = self.ensure_success(response, path_hint).await?;
 
         Ok(response)
     }
@@ -242,18 +251,100 @@ impl OpengrokClient {
     ///
     /// The raw body is logged at `debug` level and summarized for the returned
     /// error so that long or noisy error pages do not leak into tool output.
+    /// When the request carried a source-root-relative path, a hint explaining
+    /// how OpenGrok interprets that path is appended after the summary.
     async fn ensure_success(
         &self,
         response: reqwest::Response,
+        path_hint: Option<&str>,
     ) -> Result<reqwest::Response, DomainError> {
         if !response.status().is_success() {
             let status = response.status().as_u16();
             let raw = response.text().await.unwrap_or_default();
             tracing::debug!(status, body = %raw, "OpenGrok error response");
-            let message = summarize_error_body(&raw);
+            let mut message = summarize_error_body(&raw);
+            if let Some(hint) = self.error_hint(status, &message, path_hint).await {
+                message.push_str("; ");
+                message.push_str(&hint);
+            }
             return Err(DomainError::HttpStatus { status, message });
         }
         Ok(response)
+    }
+
+    /// Builds a path hint for a failed request, if one applies.
+    ///
+    /// Only 404 (unknown path) and 400 (path outside the source root) carry
+    /// path-related hints; every other failure keeps just the body summary.
+    async fn error_hint(&self, status: u16, message: &str, path: Option<&str>) -> Option<String> {
+        match status {
+            404 => Some(self.not_found_hint(path?).await),
+            400 if message.contains("outside of source root") => Some(STATIC_PATH_HINT.to_string()),
+            _ => None,
+        }
+    }
+
+    /// Explains which part of a 404 path OpenGrok did not recognize.
+    ///
+    /// The first path segment is compared against the indexed projects, which
+    /// is a best-effort lookup: failure or an empty project list falls back to
+    /// the static hint.
+    async fn not_found_hint(&self, path: &str) -> String {
+        let Some(segment) = path.split('/').find(|s| !s.is_empty()) else {
+            return "path is not the source root; list a project directory instead".to_string();
+        };
+
+        let Ok(projects) = self.list_indexed_projects().await else {
+            return STATIC_PATH_HINT.to_string();
+        };
+        if projects.is_empty() {
+            return STATIC_PATH_HINT.to_string();
+        }
+
+        if projects.iter().any(|project| project == segment) {
+            return format!(
+                "path segment '/{segment}' is an indexed project; \
+                 check the path after '/{segment}'"
+            );
+        }
+
+        if let Some(matched) = projects
+            .iter()
+            .find(|project| project.eq_ignore_ascii_case(segment))
+        {
+            return format!(
+                "path segment '/{segment}' should be '/{matched}' \
+                 (project names are case-sensitive)"
+            );
+        }
+
+        let listed = projects
+            .iter()
+            .take(MAX_LISTED_PROJECTS)
+            .map(|project| format!("/{project}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!("path must start with an indexed project: {listed}")
+    }
+
+    /// Extracts the path-like query value that a hint can explain.
+    ///
+    /// Only endpoints that take a real source-root-relative path qualify.
+    /// `search` and `suggest` treat `path` as a Lucene filter or a partial
+    /// input, so their errors carry no hint.
+    fn path_context<'q>(endpoint: &str, query: &[(&str, &'q str)]) -> Option<&'q str> {
+        let key = if matches!(
+            endpoint,
+            API_LIST | API_FILE_DEFS | API_FILE_GENRE | API_HISTORY | API_ANNOTATION
+        ) {
+            "path"
+        } else if endpoint.starts_with(API_REPOSITORIES_PROPERTY) {
+            "repository"
+        } else {
+            return None;
+        };
+
+        query.iter().find(|(k, _)| *k == key).map(|(_, v)| *v)
     }
 
     /// Build query parameters from a [`SearchRequest`].
@@ -378,7 +469,9 @@ impl OpengrokRepository for OpengrokClient {
         let req = self.apply_auth(req);
 
         let response = req.send().await?;
-        let response = self.ensure_success(response).await?;
+        let response = self
+            .ensure_success(response, Some(source_path.as_str()))
+            .await?;
 
         let text = response.text().await?;
 
@@ -524,6 +617,7 @@ fn percent_encode(s: &str) -> String {
 mod tests {
     use super::*;
 
+    mod error_hint_tests;
     mod http_error_tests;
     mod response_body_tests;
 
