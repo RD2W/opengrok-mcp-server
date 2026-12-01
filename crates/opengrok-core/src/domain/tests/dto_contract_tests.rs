@@ -105,3 +105,33 @@ fn annotation_entry_dto_keeps_present_description() {
     let entry: AnnotationEntry = dto.into();
     assert_eq!(entry.description, "fix bug");
 }
+
+#[test]
+fn history_entry_dto_accepts_array_tags() {
+    let dto: HistoryEntryDto = serde_json::from_str(
+        r#"{"revision":"r1","author":"sample-author","date":1,"message":"m","tags":["release","hotfix"],"files":[]}"#,
+    )
+    .unwrap();
+    let entry: HistoryEntry = dto.into();
+    assert_eq!(entry.tags, vec!["release", "hotfix"]);
+}
+
+#[test]
+fn history_entry_dto_drops_empty_string_tags() {
+    let dto: HistoryEntryDto = serde_json::from_str(
+        r#"{"revision":"r1","author":"sample-author","date":1,"message":"m","tags":["release","","hotfix"],"files":[]}"#,
+    )
+    .unwrap();
+    let entry: HistoryEntry = dto.into();
+    assert_eq!(entry.tags, vec!["release", "hotfix"]);
+}
+
+#[test]
+fn history_entry_dto_empty_string_tag_is_no_tag() {
+    let dto: HistoryEntryDto = serde_json::from_str(
+        r#"{"revision":"r1","author":"sample-author","date":1,"message":"m","tags":"","files":[]}"#,
+    )
+    .unwrap();
+    let entry: HistoryEntry = dto.into();
+    assert!(entry.tags.is_empty());
+}

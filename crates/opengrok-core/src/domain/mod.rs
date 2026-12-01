@@ -467,6 +467,13 @@ pub struct HistoryResponse {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub(crate) enum HistoryTagsDto {
+    Single(String),
+    Many(Vec<String>),
+}
+
+#[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct HistoryEntryDto {
     pub revision: String,
@@ -474,7 +481,7 @@ pub(crate) struct HistoryEntryDto {
     pub date: i64,
     pub message: String,
     #[serde(default)]
-    pub tags: Option<String>,
+    pub tags: Option<HistoryTagsDto>,
     #[serde(default)]
     pub files: Vec<String>,
 }
@@ -495,7 +502,12 @@ impl From<HistoryEntryDto> for HistoryEntry {
             author: dto.author,
             date: dto.date,
             message: dto.message,
-            tags: dto.tags.into_iter().collect(),
+            tags: match dto.tags {
+                Some(HistoryTagsDto::Single(s)) if !s.is_empty() => vec![s],
+                Some(HistoryTagsDto::Single(_)) => Vec::new(),
+                Some(HistoryTagsDto::Many(v)) => v.into_iter().filter(|s| !s.is_empty()).collect(),
+                None => Vec::new(),
+            },
             files: dto.files,
         }
     }
