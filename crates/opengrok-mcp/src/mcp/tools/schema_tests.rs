@@ -213,3 +213,22 @@ unknown_fields_test!(
     GetRepoPropertyParams,
     r#"{"field":"type","repository":"/p/r"}"#
 );
+
+/// Proves the `deny_unknown_fields` contract one layer closer to the MCP
+/// router: rmcp deserializes tool arguments through `Parameters<P>`, which is
+/// `#[serde(transparent)]` over `P`.
+#[test]
+fn mcp_parameters_boundary_rejects_unknown_fields() {
+    use rmcp::handler::server::wrapper::Parameters;
+
+    let valid: Parameters<SearchCodeParams> = serde_json::from_str(r#"{"query":"x"}"#)
+        .expect("Parameters<SearchCodeParams> must accept its minimal JSON");
+    assert_eq!(valid.0.query, "x");
+
+    let with_unknown =
+        serde_json::from_str::<Parameters<SearchCodeParams>>(r#"{"query":"x","bogus":1}"#);
+    assert!(
+        with_unknown.is_err(),
+        "Parameters<SearchCodeParams> must reject unknown fields",
+    );
+}

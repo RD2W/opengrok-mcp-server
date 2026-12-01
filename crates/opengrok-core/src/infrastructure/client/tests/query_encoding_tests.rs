@@ -50,10 +50,9 @@ async fn reserved_characters_are_encoded() {
         assert!(first.contains("%3D"), "unescaped '=': {first}");
         assert!(first.contains("%23"), "unescaped '#': {first}");
         assert!(
-            first.contains('+'),
-            "space must be form-encoded as '+': {first}"
+            first.contains("path=%2Fsample-project%2Fa%26b%3Dc%23d+e.rs"),
+            "path must be fully form-encoded with '+' for space: {first}"
         );
-        assert!(!first.contains("a&b=c#d e.rs"), "raw path leaked: {first}");
 
         let body = "text";
         let resp = format!(

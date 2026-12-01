@@ -71,9 +71,24 @@ pub(crate) fn reject_control(field: &str, value: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Returns `true` when the path contains a `.` segment.
+fn has_current_segment(value: &str) -> bool {
+    value.split('/').any(|segment| segment == ".")
+}
+
 /// Returns `true` when the path contains a `..` segment.
 fn has_parent_segment(value: &str) -> bool {
     value.split('/').any(|segment| segment == "..")
+}
+
+/// Returns `true` when the path contains an empty segment.
+///
+/// A single trailing slash is allowed on a directory path, so the final empty
+/// segment is ignored when the value ends with `/`. Any other empty segment —
+/// including a second trailing slash — is reported.
+fn has_empty_segment(value: &str) -> bool {
+    let value = value.strip_suffix('/').unwrap_or(value);
+    value.split('/').any(str::is_empty)
 }
 
 /// Validates an absolute path relative to the OpenGrok source root.
@@ -86,6 +101,14 @@ pub(crate) fn validate_source_root_path(field: &str, value: &str) -> Result<(), 
     if value == "/" {
         return Err(invalid(field, "must not be the source root"));
     }
+    // Inspect the substring after the leading slash explicitly: trimming would
+    // hide a second leading slash such as `//proj`.
+    if has_empty_segment(&value[1..]) {
+        return Err(invalid(field, "must not contain empty path segments"));
+    }
+    if has_current_segment(value) {
+        return Err(invalid(field, "must not contain '.' segments"));
+    }
     if has_parent_segment(value) {
         return Err(invalid(field, "must not contain '..' segments"));
     }
@@ -96,6 +119,9 @@ pub(crate) fn validate_source_root_path(field: &str, value: &str) -> Result<(), 
 pub(crate) fn validate_project_relative_path(field: &str, value: &str) -> Result<(), String> {
     require_non_empty(field, value)?;
     reject_control(field, value)?;
+    if has_current_segment(value) {
+        return Err(invalid(field, "must not contain '.' segments"));
+    }
     if has_parent_segment(value) {
         return Err(invalid(field, "must not contain '..' segments"));
     }
@@ -108,8 +134,17 @@ pub(crate) fn validate_project_relative_path(field: &str, value: &str) -> Result
 pub(crate) fn validate_url_segment(field: &str, value: &str) -> Result<(), String> {
     require_non_empty(field, value)?;
     reject_control(field, value)?;
-    if value.contains('/') || value.contains("..") || value.contains('\\') {
-        return Err(invalid(field, "must not contain '/', '..' or a backslash"));
+    if value.contains('/')
+        || value.contains("..")
+        || value.contains('\\')
+        || value.contains('?')
+        || value.contains('#')
+        || value.contains('%')
+    {
+        return Err(invalid(
+            field,
+            "must not contain '/', '..', a backslash, '?', '#' or '%'",
+        ));
     }
     Ok(())
 }

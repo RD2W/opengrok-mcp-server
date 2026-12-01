@@ -34,6 +34,30 @@ fn source_root_paths_are_checked() {
 }
 
 #[test]
+fn source_root_paths_allow_a_single_trailing_slash() {
+    assert_eq!(validate_source_root_path("path", "/proj/"), Ok(()));
+    assert_eq!(validate_source_root_path("path", "/proj/src/"), Ok(()));
+}
+
+#[test]
+fn source_root_paths_reject_empty_and_current_segments() {
+    for value in ["//proj", "/proj//x", "/proj//"] {
+        assert_eq!(
+            validate_source_root_path("path", value),
+            Err(error("path", "must not contain empty path segments")),
+            "{value}",
+        );
+    }
+    for value in ["/./x", "/proj/."] {
+        assert_eq!(
+            validate_source_root_path("path", value),
+            Err(error("path", "must not contain '.' segments")),
+            "{value}",
+        );
+    }
+}
+
+#[test]
 fn source_root_paths_reject_control_characters() {
     assert_eq!(
         validate_source_root_path("path", "/proj/a\u{0}b"),
@@ -130,10 +154,24 @@ fn url_segments_reject_traversal() {
         validate_url_segment("project", "A/B"),
         Err(error(
             "project",
-            "must not contain '/', '..' or a backslash"
+            "must not contain '/', '..', a backslash, '?', '#' or '%'"
         ))
     );
     assert!(validate_url_segment("project", "sample-project").is_ok());
+}
+
+#[test]
+fn url_segments_reject_reserved_characters() {
+    for value in ["sample?x", "sample#x", "sample%2e%2e"] {
+        assert_eq!(
+            validate_url_segment("project", value),
+            Err(error(
+                "project",
+                "must not contain '/', '..', a backslash, '?', '#' or '%'"
+            )),
+            "{value}",
+        );
+    }
 }
 
 #[test]
@@ -142,6 +180,14 @@ fn relative_paths_are_checked() {
     assert_eq!(
         validate_project_relative_path("path", "../a"),
         Err(error("path", "must not contain '..' segments"))
+    );
+}
+
+#[test]
+fn relative_paths_reject_current_segments() {
+    assert_eq!(
+        validate_project_relative_path("path", "/src/./a.rs"),
+        Err(error("path", "must not contain '.' segments"))
     );
 }
 
@@ -245,7 +291,7 @@ fn search_code_validates_project_and_lucene() {
         params.validate(),
         Err(error(
             "project",
-            "must not contain '/', '..' or a backslash"
+            "must not contain '/', '..', a backslash, '?', '#' or '%'"
         ))
     );
 }
@@ -320,7 +366,7 @@ fn advanced_search_validates_file_type_and_bounds() {
         params.validate(),
         Err(error(
             "project",
-            "must not contain '/', '..' or a backslash"
+            "must not contain '/', '..', a backslash, '?', '#' or '%'"
         ))
     );
 
@@ -432,7 +478,7 @@ fn suggest_validates_project() {
         params.validate(),
         Err(error(
             "project",
-            "must not contain '/', '..' or a backslash"
+            "must not contain '/', '..', a backslash, '?', '#' or '%'"
         ))
     );
 }
@@ -494,7 +540,7 @@ fn get_file_content_rejects_bad_project_segment() {
         params.validate(),
         Err(error(
             "project",
-            "must not contain '/', '..' or a backslash"
+            "must not contain '/', '..', a backslash, '?', '#' or '%'"
         ))
     );
 
@@ -708,7 +754,7 @@ fn list_project_files_accepts_project_root() {
         params.validate(),
         Err(error(
             "project",
-            "must not contain '/', '..' or a backslash"
+            "must not contain '/', '..', a backslash, '?', '#' or '%'"
         ))
     );
 }
@@ -722,14 +768,17 @@ fn project_scoped_params_validate_url_segments() {
         params.validate(),
         Err(error(
             "project",
-            "must not contain '/', '..' or a backslash"
+            "must not contain '/', '..', a backslash, '?', '#' or '%'"
         ))
     );
 
     let params = GetGroupProjectsParams { group: "..".into() };
     assert_eq!(
         params.validate(),
-        Err(error("group", "must not contain '/', '..' or a backslash"))
+        Err(error(
+            "group",
+            "must not contain '/', '..', a backslash, '?', '#' or '%'"
+        ))
     );
 
     let params = GetGroupProjectsParams {
@@ -752,7 +801,10 @@ fn project_property_params_validate_segments_and_name() {
     };
     assert_eq!(
         params.validate(),
-        Err(error("name", "must not contain '/', '..' or a backslash"))
+        Err(error(
+            "name",
+            "must not contain '/', '..', a backslash, '?', '#' or '%'"
+        ))
     );
 
     let params = GetProjectPropertyParams {
@@ -763,7 +815,7 @@ fn project_property_params_validate_segments_and_name() {
         params.validate(),
         Err(error(
             "project",
-            "must not contain '/', '..' or a backslash"
+            "must not contain '/', '..', a backslash, '?', '#' or '%'"
         ))
     );
 

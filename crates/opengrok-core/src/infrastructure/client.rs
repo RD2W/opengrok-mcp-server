@@ -278,9 +278,11 @@ impl OpengrokClient {
 
     /// Explains which part of a 404 path OpenGrok did not recognize.
     ///
-    /// The first path segment is compared against the indexed projects, which
-    /// is a best-effort lookup: failure or an empty project list falls back to
-    /// the static hint.
+    /// The first path segment is compared against the indexed projects. The
+    /// `/projects/indexed` lookup is best-effort: it runs only for a 404, it
+    /// bypasses the service cache and rate limiter, and its failure never masks
+    /// the original error. A failed lookup or an empty project list falls back
+    /// to the static hint.
     async fn not_found_hint(&self, path: &str) -> String {
         let Some(segment) = path.split('/').find(|s| !s.is_empty()) else {
             return "path is not the source root; list a project directory instead".to_string();
