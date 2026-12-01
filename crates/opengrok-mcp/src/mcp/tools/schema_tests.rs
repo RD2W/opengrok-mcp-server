@@ -54,18 +54,41 @@ fn property_description<T: JsonSchema>(property: &str) -> String {
         .to_owned()
 }
 
+/// Asserts that a source-root path property shows the `/PROJECT/...` shape.
+fn assert_source_root_path_description<T: JsonSchema>(property: &str) {
+    let description = property_description::<T>(property);
+    assert!(
+        description.contains("/PROJECT/...") && description.contains("/sample-project/art"),
+        "{}: source-root path description must show the /PROJECT shape: {description}",
+        std::any::type_name::<T>(),
+    );
+}
+
+/// Asserts that a `max_results` property states its `1-1000` bounds.
+fn assert_max_results_description<T: JsonSchema>() {
+    assert!(
+        property_description::<T>("max_results").contains("1-1000"),
+        "{}: max_results description must state its bounds",
+        std::any::type_name::<T>(),
+    );
+}
+
 #[test]
 fn descriptions_state_argument_contracts() {
-    let directory_path = property_description::<ListDirectoryParams>("path");
-    assert!(
-        directory_path.contains("/PROJECT/...") && directory_path.contains("/sample-project/art"),
-        "source-root path description must show the /PROJECT shape: {directory_path}",
-    );
+    assert_source_root_path_description::<GetFileDefinitionsParams>("path");
+    assert_source_root_path_description::<GetFileGenreParams>("path");
+    assert_source_root_path_description::<ListDirectoryParams>("path");
+    assert_source_root_path_description::<GetHistoryParams>("path");
+    assert_source_root_path_description::<GetAnnotationParams>("path");
+    assert_source_root_path_description::<GetRepoPropertyParams>("repository");
 
-    assert!(
-        property_description::<SearchCodeParams>("max_results").contains("1-1000"),
-        "max_results description must state its bounds",
-    );
+    assert_max_results_description::<SearchCodeParams>();
+    assert_max_results_description::<SearchDefinitionParams>();
+    assert_max_results_description::<SearchReferencesParams>();
+    assert_max_results_description::<SearchFilePathParams>();
+    assert_max_results_description::<SearchHistoryParams>();
+    assert_max_results_description::<AdvancedSearchParams>();
+
     assert!(
         property_description::<GetHistoryParams>("max").contains("1-1000"),
         "max description must state its bounds",
@@ -89,27 +112,104 @@ fn descriptions_state_argument_contracts() {
     }
 }
 
-#[test]
-fn unknown_fields_are_rejected() {
-    assert_rejects_unknown_fields!(SearchCodeParams, r#"{"query":"x"}"#);
-    assert_rejects_unknown_fields!(SearchDefinitionParams, r#"{"symbol":"x"}"#);
-    assert_rejects_unknown_fields!(SearchReferencesParams, r#"{"symbol":"x"}"#);
-    assert_rejects_unknown_fields!(SearchFilePathParams, r#"{"path":"x"}"#);
-    assert_rejects_unknown_fields!(SearchHistoryParams, r#"{"hist":"x"}"#);
-    assert_rejects_unknown_fields!(AdvancedSearchParams, r#"{"full":"x"}"#);
-    assert_rejects_unknown_fields!(SuggestParams, r#"{"project":"p","field":"full","caret":0}"#);
-    assert_rejects_unknown_fields!(GetFileContentParams, r#"{"project":"p","path":"/a"}"#);
-    assert_rejects_unknown_fields!(GetFileDefinitionsParams, r#"{"path":"/a"}"#);
-    assert_rejects_unknown_fields!(GetFileGenreParams, r#"{"path":"/a"}"#);
-    assert_rejects_unknown_fields!(ListDirectoryParams, r#"{"path":"/a"}"#);
-    assert_rejects_unknown_fields!(GetHistoryParams, r#"{"path":"/a"}"#);
-    assert_rejects_unknown_fields!(GetAnnotationParams, r#"{"path":"/a"}"#);
-    assert_rejects_unknown_fields!(GetGroupProjectsParams, r#"{"group":"g"}"#);
-    assert_rejects_unknown_fields!(ListProjectFilesParams, r#"{"project":"p"}"#);
-    assert_rejects_unknown_fields!(ListProjectReposParams, r#"{"project":"p"}"#);
-    assert_rejects_unknown_fields!(GetProjectPropertyParams, r#"{"project":"p","name":"n"}"#);
-    assert_rejects_unknown_fields!(
-        GetRepoPropertyParams,
-        r#"{"field":"type","repository":"/p/r"}"#
-    );
+/// Generates one `#[test]` per parameter struct so a single failure does not
+/// hide the rest.
+macro_rules! unknown_fields_test {
+    ($name:ident, $ty:ty, $valid:expr) => {
+        #[test]
+        fn $name() {
+            assert_rejects_unknown_fields!($ty, $valid);
+        }
+    };
 }
+
+unknown_fields_test!(
+    search_code_params_reject_unknown_fields,
+    SearchCodeParams,
+    r#"{"query":"x"}"#
+);
+unknown_fields_test!(
+    search_definition_params_reject_unknown_fields,
+    SearchDefinitionParams,
+    r#"{"symbol":"x"}"#
+);
+unknown_fields_test!(
+    search_references_params_reject_unknown_fields,
+    SearchReferencesParams,
+    r#"{"symbol":"x"}"#
+);
+unknown_fields_test!(
+    search_file_path_params_reject_unknown_fields,
+    SearchFilePathParams,
+    r#"{"path":"x"}"#
+);
+unknown_fields_test!(
+    search_history_params_reject_unknown_fields,
+    SearchHistoryParams,
+    r#"{"hist":"x"}"#
+);
+unknown_fields_test!(
+    advanced_search_params_reject_unknown_fields,
+    AdvancedSearchParams,
+    r#"{"full":"x"}"#
+);
+unknown_fields_test!(
+    suggest_params_reject_unknown_fields,
+    SuggestParams,
+    r#"{"project":"p","field":"full","caret":0}"#
+);
+unknown_fields_test!(
+    get_file_content_params_reject_unknown_fields,
+    GetFileContentParams,
+    r#"{"project":"p","path":"/a"}"#
+);
+unknown_fields_test!(
+    get_file_definitions_params_reject_unknown_fields,
+    GetFileDefinitionsParams,
+    r#"{"path":"/a"}"#
+);
+unknown_fields_test!(
+    get_file_genre_params_reject_unknown_fields,
+    GetFileGenreParams,
+    r#"{"path":"/a"}"#
+);
+unknown_fields_test!(
+    list_directory_params_reject_unknown_fields,
+    ListDirectoryParams,
+    r#"{"path":"/a"}"#
+);
+unknown_fields_test!(
+    get_history_params_reject_unknown_fields,
+    GetHistoryParams,
+    r#"{"path":"/a"}"#
+);
+unknown_fields_test!(
+    get_annotation_params_reject_unknown_fields,
+    GetAnnotationParams,
+    r#"{"path":"/a"}"#
+);
+unknown_fields_test!(
+    get_group_projects_params_reject_unknown_fields,
+    GetGroupProjectsParams,
+    r#"{"group":"g"}"#
+);
+unknown_fields_test!(
+    list_project_files_params_reject_unknown_fields,
+    ListProjectFilesParams,
+    r#"{"project":"p"}"#
+);
+unknown_fields_test!(
+    list_project_repos_params_reject_unknown_fields,
+    ListProjectReposParams,
+    r#"{"project":"p"}"#
+);
+unknown_fields_test!(
+    get_project_property_params_reject_unknown_fields,
+    GetProjectPropertyParams,
+    r#"{"project":"p","name":"n"}"#
+);
+unknown_fields_test!(
+    get_repo_property_params_reject_unknown_fields,
+    GetRepoPropertyParams,
+    r#"{"field":"type","repository":"/p/r"}"#
+);

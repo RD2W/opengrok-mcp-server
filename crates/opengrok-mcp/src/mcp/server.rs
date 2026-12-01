@@ -43,7 +43,7 @@ impl<R: OpengrokRepository + Send + Sync + 'static> OpengrokServer<R> {
 
     pub(crate) fn to_projects(&self, maybe_project: &Option<String>) -> Vec<String> {
         match maybe_project {
-            Some(p) if !p.trim().is_empty() => vec![p.trim().to_string()],
+            Some(p) if !crate::mcp::validation::is_blank_project(p) => vec![p.trim().to_string()],
             _ => vec![],
         }
     }

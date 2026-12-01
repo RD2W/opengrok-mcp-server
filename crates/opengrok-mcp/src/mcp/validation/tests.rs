@@ -77,6 +77,22 @@ fn mismatched_brackets_are_rejected() {
 }
 
 #[test]
+fn trailing_escape_is_rejected() {
+    assert_eq!(
+        validate_lucene("query", "foo\\"),
+        Err(error("query", "contains a trailing escape"))
+    );
+}
+
+#[test]
+fn blank_project_predicate_matches_whitespace_only_values() {
+    assert!(is_blank_project(""));
+    assert!(is_blank_project("  \t"));
+    assert!(!is_blank_project("sample-project"));
+    assert!(!is_blank_project(" sample-project "));
+}
+
+#[test]
 fn numeric_bounds_and_sort_are_checked() {
     assert_eq!(
         validate_max_results("max_results", 0),
@@ -99,6 +115,13 @@ fn numeric_bounds_and_sort_are_checked() {
         ))
     );
     assert!(validate_sort("relevancy").is_ok());
+}
+
+#[test]
+fn numeric_boundaries_are_accepted() {
+    assert!(validate_max_hits_per_file("max_hits_per_file", 0).is_ok());
+    assert!(validate_max_hits_per_file("max_hits_per_file", 1000).is_ok());
+    assert!(validate_start("start", 0).is_ok());
 }
 
 #[test]
@@ -283,6 +306,40 @@ fn advanced_search_validates_present_query_fields() {
 }
 
 #[test]
+fn advanced_search_validates_file_type_and_bounds() {
+    let mut params = advanced_search_with(Some("search"), None, None);
+    params.file_type = Some("  ".into());
+    assert_eq!(
+        params.validate(),
+        Err(error("file_type", "must not be empty"))
+    );
+
+    let mut params = advanced_search_with(Some("search"), None, None);
+    params.project = Some("sample-project/art".into());
+    assert_eq!(
+        params.validate(),
+        Err(error(
+            "project",
+            "must not contain '/', '..' or a backslash"
+        ))
+    );
+
+    let mut params = advanced_search_with(Some("search"), None, None);
+    params.max_results = 0;
+    assert_eq!(
+        params.validate(),
+        Err(error("max_results", "must be between 1 and 1000"))
+    );
+
+    let mut params = advanced_search_with(Some("search"), None, None);
+    params.max_hits_per_file = Some(1001);
+    assert_eq!(
+        params.validate(),
+        Err(error("max_hits_per_file", "must be between 0 and 1000"))
+    );
+}
+
+#[test]
 fn suggest_checks_field_and_caret() {
     let params = SuggestParams {
         project: "sample-project".into(),
@@ -378,6 +435,34 @@ fn suggest_validates_project() {
             "must not contain '/', '..' or a backslash"
         ))
     );
+}
+
+#[test]
+fn suggest_validates_caret_for_every_field() {
+    let cases = [
+        ("defs", Some("abc"), None, None, None),
+        ("refs", None, Some("abc"), None, None),
+        ("path", None, None, Some("abc"), None),
+        ("type", None, None, None, Some("abc")),
+    ];
+
+    for (field, defs, refs, path, file_type) in cases {
+        let params = SuggestParams {
+            project: "sample-project".into(),
+            field: field.into(),
+            caret: 4,
+            full: None,
+            defs: defs.map(str::to_string),
+            refs: refs.map(str::to_string),
+            path: path.map(str::to_string),
+            file_type: file_type.map(str::to_string),
+        };
+        assert_eq!(
+            params.validate(),
+            Err(error("caret", "must not exceed the input length")),
+            "{field}"
+        );
+    }
 }
 
 #[test]
@@ -496,14 +581,52 @@ fn repo_property_field_is_whitelisted() {
 }
 
 #[test]
-fn source_root_file_params_reject_invalid_paths() {
+fn get_file_definitions_rejects_invalid_paths() {
     let params = GetFileDefinitionsParams { path: "/".into() };
     assert_eq!(
         params.validate(),
         Err(error("path", "must not be the source root"))
     );
 
+    let params = GetFileDefinitionsParams {
+        path: "proj/src/main.c".into(),
+    };
+    assert_eq!(params.validate(), Err(error("path", "must start with '/'")));
+
+    let params = GetFileDefinitionsParams {
+        path: "/proj/src/main.c".into(),
+    };
+    assert!(params.validate().is_ok());
+}
+
+#[test]
+fn get_file_genre_rejects_invalid_paths() {
+    let params = GetFileGenreParams { path: "/".into() };
+    assert_eq!(
+        params.validate(),
+        Err(error("path", "must not be the source root"))
+    );
+
     let params = GetFileGenreParams {
+        path: "proj/src/main.c".into(),
+    };
+    assert_eq!(params.validate(), Err(error("path", "must start with '/'")));
+
+    let params = GetFileGenreParams {
+        path: "/proj/src/main.c".into(),
+    };
+    assert!(params.validate().is_ok());
+}
+
+#[test]
+fn get_annotation_rejects_invalid_paths() {
+    let params = GetAnnotationParams { path: "/".into() };
+    assert_eq!(
+        params.validate(),
+        Err(error("path", "must not be the source root"))
+    );
+
+    let params = GetAnnotationParams {
         path: "proj/src/main.c".into(),
     };
     assert_eq!(params.validate(), Err(error("path", "must start with '/'")));
@@ -516,18 +639,42 @@ fn source_root_file_params_reject_invalid_paths() {
         Err(error("path", "must not contain '..' segments"))
     );
 
-    let params = GetFileDefinitionsParams {
-        path: "/proj/src/main.c".into(),
-    };
-    assert!(params.validate().is_ok());
-    let params = GetFileGenreParams {
-        path: "/proj/src/main.c".into(),
-    };
-    assert!(params.validate().is_ok());
     let params = GetAnnotationParams {
         path: "/proj/src/main.c".into(),
     };
     assert!(params.validate().is_ok());
+}
+
+#[test]
+fn repo_property_repository_must_be_source_root_relative() {
+    let params = GetRepoPropertyParams {
+        field: "currentVersion".into(),
+        repository: "/".into(),
+    };
+    assert_eq!(
+        params.validate(),
+        Err(error("repository", "must not be the source root"))
+    );
+
+    let params = GetRepoPropertyParams {
+        field: "currentVersion".into(),
+        repository: "proj".into(),
+    };
+    assert_eq!(
+        params.validate(),
+        Err(error("repository", "must start with '/'"))
+    );
+}
+
+#[test]
+fn history_path_must_be_source_root_relative() {
+    let params = GetHistoryParams {
+        path: "relative".into(),
+        start: None,
+        max: None,
+        with_files: None,
+    };
+    assert_eq!(params.validate(), Err(error("path", "must start with '/'")));
 }
 
 #[test]

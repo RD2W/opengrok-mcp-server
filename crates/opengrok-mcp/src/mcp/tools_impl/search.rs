@@ -10,16 +10,14 @@ use rmcp::model::CallToolResult;
 use crate::health::metrics;
 use crate::mcp::OpengrokServer;
 use crate::mcp::tools::*;
-use crate::mcp::validation::Validate;
 
 pub async fn search_code<R: OpengrokRepository + Send + Sync + 'static>(
     server: &OpengrokServer<R>,
     Parameters(params): Parameters<SearchCodeParams>,
 ) -> CallToolResult {
     metrics().record_tool_call();
-    if let Err(message) = params.validate() {
-        metrics().record_tool_error();
-        return OpengrokServer::<R>::error_result(message);
+    if let Some(error) = super::validation_error::<R, _>(&params) {
+        return error;
     }
     metrics().record_search();
     let req = SearchRequest {
@@ -36,9 +34,8 @@ pub async fn search_definition<R: OpengrokRepository + Send + Sync + 'static>(
     Parameters(params): Parameters<SearchDefinitionParams>,
 ) -> CallToolResult {
     metrics().record_tool_call();
-    if let Err(message) = params.validate() {
-        metrics().record_tool_error();
-        return OpengrokServer::<R>::error_result(message);
+    if let Some(error) = super::validation_error::<R, _>(&params) {
+        return error;
     }
     metrics().record_search();
     let req = SearchRequest {
@@ -55,9 +52,8 @@ pub async fn search_references<R: OpengrokRepository + Send + Sync + 'static>(
     Parameters(params): Parameters<SearchReferencesParams>,
 ) -> CallToolResult {
     metrics().record_tool_call();
-    if let Err(message) = params.validate() {
-        metrics().record_tool_error();
-        return OpengrokServer::<R>::error_result(message);
+    if let Some(error) = super::validation_error::<R, _>(&params) {
+        return error;
     }
     metrics().record_search();
     let req = SearchRequest {
@@ -74,9 +70,8 @@ pub async fn search_file_path<R: OpengrokRepository + Send + Sync + 'static>(
     Parameters(params): Parameters<SearchFilePathParams>,
 ) -> CallToolResult {
     metrics().record_tool_call();
-    if let Err(message) = params.validate() {
-        metrics().record_tool_error();
-        return OpengrokServer::<R>::error_result(message);
+    if let Some(error) = super::validation_error::<R, _>(&params) {
+        return error;
     }
     metrics().record_search();
     let req = SearchRequest {
@@ -93,9 +88,8 @@ pub async fn search_history<R: OpengrokRepository + Send + Sync + 'static>(
     Parameters(params): Parameters<SearchHistoryParams>,
 ) -> CallToolResult {
     metrics().record_tool_call();
-    if let Err(message) = params.validate() {
-        metrics().record_tool_error();
-        return OpengrokServer::<R>::error_result(message);
+    if let Some(error) = super::validation_error::<R, _>(&params) {
+        return error;
     }
     metrics().record_search();
     let req = SearchRequest {
@@ -112,9 +106,8 @@ pub async fn advanced_search<R: OpengrokRepository + Send + Sync + 'static>(
     Parameters(params): Parameters<AdvancedSearchParams>,
 ) -> CallToolResult {
     metrics().record_tool_call();
-    if let Err(message) = params.validate() {
-        metrics().record_tool_error();
-        return OpengrokServer::<R>::error_result(message);
+    if let Some(error) = super::validation_error::<R, _>(&params) {
+        return error;
     }
     metrics().record_search();
     let sort = params.sort.as_deref().and_then(|s| match s {

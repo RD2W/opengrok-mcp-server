@@ -198,7 +198,7 @@ pub struct GetHistoryParams {
         description = "File path relative to the source root: /PROJECT/... (e.g. /sample-project/art/src/main.rs)"
     )]
     pub path: String,
-    #[schemars(description = "Pagination start")]
+    #[schemars(description = "Pagination start (non-negative)")]
     #[serde(default)]
     pub start: Option<u32>,
     #[schemars(description = "Maximum entries (1-1000)")]

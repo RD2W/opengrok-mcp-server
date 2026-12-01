@@ -153,3 +153,73 @@ async fn outside_source_root_400_gets_the_static_hint() {
         "unexpected error: {err}"
     );
 }
+
+#[tokio::test]
+async fn outside_source_root_400_hint_requires_a_path() {
+    let client = test_client(0);
+
+    assert_eq!(
+        client
+            .error_hint(400, "File points to outside of source root: /", None)
+            .await,
+        None,
+        "a 400 without a path context must not get the static path hint"
+    );
+    assert_eq!(
+        client
+            .error_hint(
+                400,
+                "File points to outside of source root: /",
+                Some("/proj")
+            )
+            .await,
+        Some(STATIC_PATH_HINT.to_string()),
+        "a 400 with a path context must get the static path hint"
+    );
+}
+
+#[tokio::test]
+async fn exact_project_segment_is_explained() {
+    let port = serve_pair((404, "Cannot find file"), (200, r#"["sample-project"]"#)).await;
+
+    let client = test_client(port);
+    let err = client
+        .list_directory("/sample-project/missing")
+        .await
+        .unwrap_err()
+        .to_string();
+
+    assert!(
+        err.contains("check the path after '/sample-project'"),
+        "unexpected error: {err}"
+    );
+}
+
+#[tokio::test]
+async fn project_list_is_truncated_with_a_remainder() {
+    let port = serve_pair(
+        (404, "Cannot find file"),
+        (
+            200,
+            r#"["sample-project","other-project","third-project","fourth-project","fifth-project","sixth-project","seventh-project","eighth-project","ninth-project","tenth-project","eleventh-project"]"#,
+        ),
+    )
+    .await;
+
+    let client = test_client(port);
+    let err = client
+        .list_directory("/unknown-prefix/file")
+        .await
+        .unwrap_err()
+        .to_string();
+
+    assert!(
+        err.contains("must start with an indexed project"),
+        "unexpected error: {err}"
+    );
+    assert!(err.contains("(and 1 more)"), "unexpected error: {err}");
+    assert!(
+        !err.contains("/eleventh-project"),
+        "only the first ten projects may be listed: {err}"
+    );
+}

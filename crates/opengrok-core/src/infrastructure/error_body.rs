@@ -28,7 +28,7 @@ const EMPTY_REASON: &str = "empty response body";
 /// HTML pages yield their `title`/`h1`/`h2`/`p` text, and anything else is
 /// treated as plain text. Entities are decoded, whitespace is collapsed, and
 /// the result is bounded to [`MAX_SUMMARY_CHARS`] characters.
-pub(crate) fn summarize_error_body(body: &str) -> String {
+pub(super) fn summarize_error_body(body: &str) -> String {
     let trimmed = body.trim_start();
     let summary = if trimmed.starts_with('{') {
         summarize_json(trimmed).unwrap_or_else(|| collapse_whitespace(body))

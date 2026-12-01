@@ -240,7 +240,9 @@ impl OpengrokClient {
     /// The raw body is logged at `debug` level and summarized for the returned
     /// error so that long or noisy error pages do not leak into tool output.
     /// When the request carried a source-root-relative path, a hint explaining
-    /// how OpenGrok interprets that path is appended after the summary.
+    /// how OpenGrok interprets that path is appended after the summary. The
+    /// 400 "outside of source root" hint is only added when such a path was
+    /// present, since it has no meaning for requests without one.
     async fn ensure_success(
         &self,
         response: reqwest::Response,
@@ -267,7 +269,9 @@ impl OpengrokClient {
     async fn error_hint(&self, status: u16, message: &str, path: Option<&str>) -> Option<String> {
         match status {
             404 => Some(self.not_found_hint(path?).await),
-            400 if message.contains("outside of source root") => Some(STATIC_PATH_HINT.to_string()),
+            400 if path.is_some() && message.contains("outside of source root") => {
+                Some(STATIC_PATH_HINT.to_string())
+            }
             _ => None,
         }
     }
@@ -306,13 +310,18 @@ impl OpengrokClient {
             );
         }
 
+        let omitted = projects.len().saturating_sub(MAX_LISTED_PROJECTS);
         let listed = projects
             .iter()
             .take(MAX_LISTED_PROJECTS)
             .map(|project| format!("/{project}"))
             .collect::<Vec<_>>()
             .join(", ");
-        format!("path must start with an indexed project: {listed}")
+        if omitted > 0 {
+            format!("path must start with an indexed project: {listed} (and {omitted} more)")
+        } else {
+            format!("path must start with an indexed project: {listed}")
+        }
     }
 
     /// Extracts the path-like query value that a hint can explain.

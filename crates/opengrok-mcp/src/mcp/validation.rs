@@ -25,6 +25,25 @@ const MAX_HITS_PER_FILE_LIMIT: u32 = 1000;
 /// Values accepted by the `sort` argument.
 const SORT_VALUES: [&str; 3] = ["relevancy", "fullpath", "lastmodtime"];
 
+/// Values accepted by the `suggest` `field` argument.
+const SUGGEST_FIELDS: [&str; 6] = ["full", "defs", "refs", "path", "hist", "type"];
+
+/// Values accepted by the `field` argument of `get_repo_property`.
+const REPO_PROPERTY_FIELDS: [&str; 7] = [
+    "type",
+    "branch",
+    "working",
+    "remote",
+    "parent",
+    "currentVersion",
+    "historyEnabled",
+];
+
+/// Returns `true` when a project argument means "all projects".
+pub(crate) fn is_blank_project(value: &str) -> bool {
+    value.trim().is_empty()
+}
+
 /// Validates a tool argument struct before it is used to build a request.
 pub(crate) trait Validate {
     /// Returns a user-facing error message when the arguments are invalid.
@@ -146,6 +165,9 @@ pub(crate) fn validate_lucene(field: &str, value: &str) -> Result<(), String> {
     if in_quote {
         return Err(invalid(field, "contains an unbalanced '\"'"));
     }
+    if escaped {
+        return Err(invalid(field, "contains a trailing escape"));
+    }
     Ok(())
 }
 
@@ -184,10 +206,15 @@ pub(crate) fn validate_start(field: &str, value: i64) -> Result<(), String> {
 
 /// Validates the `sort` argument.
 pub(crate) fn validate_sort(value: &str) -> Result<(), String> {
-    if !SORT_VALUES.contains(&value) {
+    validate_whitelist("sort", value, &SORT_VALUES)
+}
+
+/// Validates that a value belongs to a fixed set of accepted strings.
+fn validate_whitelist(field: &str, value: &str, values: &[&str]) -> Result<(), String> {
+    if !values.contains(&value) {
         return Err(invalid(
-            "sort",
-            &format!("must be one of: {}", SORT_VALUES.join(", ")),
+            field,
+            &format!("must be one of: {}", values.join(", ")),
         ));
     }
     Ok(())
@@ -201,7 +228,7 @@ pub(crate) fn validate_sort(value: &str) -> Result<(), String> {
 /// and skipped; the caller maps it to an empty project list.
 fn validate_optional_project(project: Option<&str>) -> Result<(), String> {
     if let Some(project) = project
-        && !project.trim().is_empty()
+        && !is_blank_project(project)
     {
         validate_url_segment("project", project)?;
     }
@@ -318,18 +345,10 @@ impl Validate for AdvancedSearchParams {
     }
 }
 
-/// Values accepted by the `suggest` `field` argument.
-const SUGGEST_FIELDS: [&str; 6] = ["full", "defs", "refs", "path", "hist", "type"];
-
 impl Validate for SuggestParams {
     fn validate(&self) -> Result<(), String> {
         validate_url_segment("project", &self.project)?;
-        if !SUGGEST_FIELDS.contains(&self.field.as_str()) {
-            return Err(invalid(
-                "field",
-                &format!("must be one of: {}", SUGGEST_FIELDS.join(", ")),
-            ));
-        }
+        validate_whitelist("field", &self.field, &SUGGEST_FIELDS)?;
 
         let inputs = [
             ("full", self.full.as_deref()),
@@ -362,17 +381,6 @@ impl Validate for SuggestParams {
         Ok(())
     }
 }
-
-/// Values accepted by the `field` argument of `get_repo_property`.
-const REPO_PROPERTY_FIELDS: [&str; 7] = [
-    "type",
-    "branch",
-    "working",
-    "remote",
-    "parent",
-    "currentVersion",
-    "historyEnabled",
-];
 
 // -- Content, history and metadata tools ------------------------------------
 
@@ -447,12 +455,7 @@ impl Validate for GetProjectPropertyParams {
 
 impl Validate for GetRepoPropertyParams {
     fn validate(&self) -> Result<(), String> {
-        if !REPO_PROPERTY_FIELDS.contains(&self.field.as_str()) {
-            return Err(invalid(
-                "field",
-                &format!("must be one of: {}", REPO_PROPERTY_FIELDS.join(", ")),
-            ));
-        }
+        validate_whitelist("field", &self.field, &REPO_PROPERTY_FIELDS)?;
         validate_source_root_path("repository", &self.repository)
     }
 }

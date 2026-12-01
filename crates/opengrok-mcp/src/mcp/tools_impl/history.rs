@@ -10,16 +10,14 @@ use rmcp::model::CallToolResult;
 use crate::health::metrics;
 use crate::mcp::OpengrokServer;
 use crate::mcp::tools::*;
-use crate::mcp::validation::Validate;
 
 pub async fn get_history<R: OpengrokRepository + Send + Sync + 'static>(
     server: &OpengrokServer<R>,
     Parameters(params): Parameters<GetHistoryParams>,
 ) -> CallToolResult {
     metrics().record_tool_call();
-    if let Err(message) = params.validate() {
-        metrics().record_tool_error();
-        return OpengrokServer::<R>::error_result(message);
+    if let Some(error) = super::validation_error::<R, _>(&params) {
+        return error;
     }
     let req = HistoryRequest {
         path: params.path,
@@ -35,9 +33,8 @@ pub async fn get_annotation<R: OpengrokRepository + Send + Sync + 'static>(
     Parameters(params): Parameters<GetAnnotationParams>,
 ) -> CallToolResult {
     metrics().record_tool_call();
-    if let Err(message) = params.validate() {
-        metrics().record_tool_error();
-        return OpengrokServer::<R>::error_result(message);
+    if let Some(error) = super::validation_error::<R, _>(&params) {
+        return error;
     }
     super::service_result::<R>(server.service.get_annotation(&params.path).await)
 }
