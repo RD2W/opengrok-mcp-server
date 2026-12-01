@@ -33,3 +33,25 @@ fn directory_entry_dto_keeps_present_counts() {
     assert_eq!(entry.num_lines, 120);
     assert_eq!(entry.loc, 90);
 }
+
+#[test]
+fn file_definition_dto_accepts_null_signature() {
+    let dto: FileDefinitionDto = serde_json::from_str(
+        r##"{"type":"macro","signature":null,"text":"#define X","symbol":"X","lineStart":8,"lineEnd":8,"line":8,"namespace":null}"##,
+    )
+    .unwrap();
+    let definition: FileDefinition = dto.into();
+    assert_eq!(definition.signature, "");
+    assert_eq!(definition.symbol, "X");
+}
+
+#[test]
+fn annotation_entry_dto_accepts_null_description() {
+    let dto: AnnotationEntryDto = serde_json::from_str(
+        r#"{"revision":"r1","author":"sample-author","description":null,"version":"0/1"}"#,
+    )
+    .unwrap();
+    let entry: AnnotationEntry = dto.into();
+    assert_eq!(entry.description, "");
+    assert_eq!(entry.revision, "r1");
+}

@@ -340,7 +340,8 @@ pub struct FileDefinition {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct FileDefinitionDto {
     pub r#type: String,
-    pub signature: String,
+    #[serde(default)]
+    pub signature: Option<String>,
     pub text: String,
     pub symbol: String,
     #[serde(default)]
@@ -355,7 +356,7 @@ impl From<FileDefinitionDto> for FileDefinition {
     fn from(dto: FileDefinitionDto) -> Self {
         Self {
             def_type: dto.r#type,
-            signature: dto.signature,
+            signature: dto.signature.unwrap_or_default(),
             text: dto.text,
             symbol: dto.symbol,
             line_start: dto.line_start,
@@ -527,7 +528,8 @@ pub struct AnnotationEntry {
 pub(crate) struct AnnotationEntryDto {
     pub revision: String,
     pub author: String,
-    pub description: String,
+    #[serde(default)]
+    pub description: Option<String>,
     pub version: String,
 }
 
@@ -536,7 +538,7 @@ impl From<AnnotationEntryDto> for AnnotationEntry {
         Self {
             revision: dto.revision,
             author: dto.author,
-            description: dto.description,
+            description: dto.description.unwrap_or_default(),
             version: dto.version,
         }
     }
