@@ -9,6 +9,7 @@
 
 pub mod cache;
 pub mod client;
+pub(crate) mod error_body;
 pub mod format;
 pub mod rate_limit;
 pub mod tls;
