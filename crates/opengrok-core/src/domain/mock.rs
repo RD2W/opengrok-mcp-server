@@ -47,6 +47,8 @@ pub struct MockOpengrokRepository {
     system_ping_alive: std::sync::atomic::AtomicBool,
     system_version_result: std::sync::Mutex<Option<String>>,
     system_indextime_result: std::sync::Mutex<Option<String>>,
+    system_ping_delay: std::sync::Mutex<Option<std::time::Duration>>,
+    system_version_delay: std::sync::Mutex<Option<std::time::Duration>>,
 }
 
 impl Default for MockOpengrokRepository {
@@ -81,6 +83,8 @@ impl MockOpengrokRepository {
             system_ping_alive: std::sync::atomic::AtomicBool::new(true),
             system_version_result: std::sync::Mutex::new(None),
             system_indextime_result: std::sync::Mutex::new(None),
+            system_ping_delay: std::sync::Mutex::new(None),
+            system_version_delay: std::sync::Mutex::new(None),
         }
     }
 
@@ -206,6 +210,16 @@ impl MockOpengrokRepository {
     /// Set the result for `get_index_time`.
     pub fn set_index_time(&self, time: String) {
         *self.system_indextime_result.lock().unwrap() = Some(time);
+    }
+
+    /// Sets an artificial delay before the ping response.
+    pub fn set_ping_delay(&self, delay: std::time::Duration) {
+        *self.system_ping_delay.lock().unwrap() = Some(delay);
+    }
+
+    /// Sets an artificial delay before the version response.
+    pub fn set_version_delay(&self, delay: std::time::Duration) {
+        *self.system_version_delay.lock().unwrap() = Some(delay);
     }
 }
 
@@ -355,6 +369,10 @@ impl OpengrokRepository for MockOpengrokRepository {
     }
 
     async fn get_opengrok_version(&self) -> Result<String, DomainError> {
+        let delay = *self.system_version_delay.lock().unwrap();
+        if let Some(delay) = delay {
+            tokio::time::sleep(delay).await;
+        }
         self.system_version_result
             .lock()
             .unwrap()
@@ -371,6 +389,10 @@ impl OpengrokRepository for MockOpengrokRepository {
     }
 
     async fn health_check(&self) -> Result<bool, DomainError> {
+        let delay = *self.system_ping_delay.lock().unwrap();
+        if let Some(delay) = delay {
+            tokio::time::sleep(delay).await;
+        }
         Ok(self
             .system_ping_alive
             .load(std::sync::atomic::Ordering::Relaxed))

@@ -42,6 +42,33 @@ impl Default for ServiceConfig {
 }
 
 // ---------------------------------------------------------------------------
+// Readiness
+// ---------------------------------------------------------------------------
+
+/// Structured readiness snapshot for the OpenGrok backend.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Readiness {
+    /// Whether the OpenGrok web application answered the ping endpoint.
+    pub reachable: bool,
+    /// OpenGrok version, when the ping succeeded and the version call worked.
+    pub version: Option<String>,
+    /// Last index time, when the ping succeeded and the call worked.
+    pub index_time: Option<String>,
+}
+
+impl Readiness {
+    /// Creates a snapshot for an unreachable backend.
+    #[must_use]
+    pub fn unreachable() -> Self {
+        Self {
+            reachable: false,
+            version: None,
+            index_time: None,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Service
 // ---------------------------------------------------------------------------
 
@@ -342,6 +369,44 @@ impl<R: OpengrokRepository> OpengrokService<R> {
         ))
     }
 
+    /// Returns a structured readiness snapshot for the OpenGrok backend.
+    ///
+    /// The probe bypasses caching and rate limiting so that probe frequency
+    /// cannot consume the tool-call budget. The ping gets the full `budget`;
+    /// version and index time share whatever remains. Metadata failures only
+    /// null the affected field because the ping already proved reachability.
+    pub async fn readiness(&self, budget: Duration) -> Readiness {
+        let started = std::time::Instant::now();
+
+        match tokio::time::timeout(budget, self.repo.health_check()).await {
+            Ok(Ok(true)) => {}
+            Ok(Ok(false)) => return Readiness::unreachable(),
+            Ok(Err(error)) => {
+                tracing::warn!(%error, "readiness: OpenGrok ping failed");
+                return Readiness::unreachable();
+            }
+            Err(_) => {
+                tracing::warn!(
+                    timeout_secs = budget.as_secs_f64(),
+                    "readiness: OpenGrok ping timed out"
+                );
+                return Readiness::unreachable();
+            }
+        }
+
+        let remaining = budget.saturating_sub(started.elapsed());
+        let (version, index_time) = tokio::join!(
+            tokio::time::timeout(remaining, self.repo.get_opengrok_version()),
+            tokio::time::timeout(remaining, self.repo.get_index_time()),
+        );
+
+        Readiness {
+            reachable: true,
+            version: metadata_field(version, "version"),
+            index_time: metadata_field(index_time, "index time"),
+        }
+    }
+
     // -- Helpers ------------------------------------------------------------
 
     fn search_cache_key(&self, req: &SearchRequest) -> String {
@@ -359,6 +424,24 @@ impl<R: OpengrokRepository> OpengrokService<R> {
             req.start,
             req.max_hits_per_file
         )
+    }
+}
+
+/// Converts one readiness metadata probe into an optional value.
+fn metadata_field(
+    result: Result<Result<String, DomainError>, tokio::time::error::Elapsed>,
+    field: &str,
+) -> Option<String> {
+    match result {
+        Ok(Ok(value)) => Some(value),
+        Ok(Err(error)) => {
+            tracing::warn!(%error, field, "readiness: OpenGrok metadata call failed");
+            None
+        }
+        Err(_) => {
+            tracing::warn!(field, "readiness: OpenGrok metadata call timed out");
+            None
+        }
     }
 }
 
@@ -685,5 +768,107 @@ mod tests {
 
         let result = svc.health_check().await.unwrap();
         assert!(result.contains("unreachable"));
+    }
+
+    // -- Readiness ----------------------------------------------------------
+
+    #[tokio::test]
+    async fn readiness_returns_data_when_healthy() {
+        let (svc, repo) = test_service();
+        repo.set_ping_alive(true);
+        repo.set_version("1.14.11".into());
+        repo.set_index_time("2026-07-25T02:16:48+00:00".into());
+
+        let readiness = svc.readiness(Duration::from_secs(2)).await;
+
+        assert_eq!(
+            readiness,
+            Readiness {
+                reachable: true,
+                version: Some("1.14.11".into()),
+                index_time: Some("2026-07-25T02:16:48+00:00".into()),
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn readiness_unreachable_when_ping_fails() {
+        let (svc, repo) = test_service();
+        repo.set_ping_alive(false);
+        repo.set_version("1.14.11".into());
+        repo.set_index_time("2026-07-25T02:16:48+00:00".into());
+
+        assert_eq!(
+            svc.readiness(Duration::from_secs(2)).await,
+            Readiness::unreachable()
+        );
+    }
+
+    #[tokio::test]
+    async fn readiness_tolerates_partial_metadata_failure() {
+        let (svc, repo) = test_service();
+        repo.set_ping_alive(true);
+        repo.set_version("1.14.11".into());
+
+        let readiness = svc.readiness(Duration::from_secs(2)).await;
+
+        assert_eq!(
+            readiness,
+            Readiness {
+                reachable: true,
+                version: Some("1.14.11".into()),
+                index_time: None,
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn readiness_metadata_timeout_nulls_only_slow_field() {
+        let (svc, repo) = test_service();
+        repo.set_ping_alive(true);
+        repo.set_version_delay(Duration::from_secs(5));
+        repo.set_version("1.14.11".into());
+        repo.set_index_time("2026-07-25T02:16:48+00:00".into());
+
+        let readiness = svc.readiness(Duration::from_millis(200)).await;
+
+        assert!(readiness.reachable);
+        assert_eq!(readiness.version, None);
+        assert_eq!(
+            readiness.index_time.as_deref(),
+            Some("2026-07-25T02:16:48+00:00")
+        );
+    }
+
+    #[tokio::test]
+    async fn readiness_ping_timeout_returns_unreachable() {
+        let (svc, repo) = test_service();
+        repo.set_ping_delay(Duration::from_secs(5));
+
+        let readiness = svc.readiness(Duration::from_millis(20)).await;
+
+        assert_eq!(readiness, Readiness::unreachable());
+    }
+
+    #[tokio::test]
+    async fn readiness_ignores_rate_limit() {
+        let (svc, repo) = test_service();
+        let svc = svc.with_rate_limit(1, 1);
+        repo.set_ping_alive(true);
+
+        // Consume the only token in the bucket.
+        svc.health_check().await.unwrap();
+
+        let result = tokio::time::timeout(
+            Duration::from_millis(200),
+            svc.readiness(Duration::from_secs(1)),
+        )
+        .await;
+
+        assert!(
+            result.is_ok(),
+            "readiness must not wait for a rate-limit token"
+        );
+        assert!(result.unwrap().reachable);
     }
 }
