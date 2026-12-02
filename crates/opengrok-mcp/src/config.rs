@@ -227,6 +227,11 @@ impl Config {
         if let Ok(val) = std::env::var("MCP_READY_PATH") {
             self.transport.ready_path = val;
         }
+        if let Ok(val) = std::env::var("MCP_READY_TIMEOUT_SECS")
+            && let Ok(v) = val.parse::<u64>()
+        {
+            self.transport.ready_timeout_secs = v;
+        }
         if let Ok(val) = std::env::var("MCP_METRICS_PATH") {
             self.transport.metrics_path = val;
         }
@@ -257,6 +262,11 @@ impl Config {
         if self.opengrok.base_url.is_empty() {
             return Err(ConfigError::Validation(
                 "opengrok.base_url must not be empty".into(),
+            ));
+        }
+        if self.transport.ready_timeout_secs == 0 {
+            return Err(ConfigError::Validation(
+                "transport.ready_timeout_secs must be greater than 0".into(),
             ));
         }
         Ok(())
@@ -424,6 +434,8 @@ pub struct TransportConfig {
     pub health_path: String,
     /// Readiness check endpoint path.
     pub ready_path: String,
+    /// Upper bound for one `/readyz` probe, in seconds.
+    pub ready_timeout_secs: u64,
     /// Prometheus metrics endpoint path.
     pub metrics_path: String,
     /// Allowed hostnames for Streamable HTTP Host header validation.
@@ -445,6 +457,7 @@ impl Default for TransportConfig {
             http_path: "/mcp".into(),
             health_path: "/healthz".into(),
             ready_path: "/readyz".into(),
+            ready_timeout_secs: 2,
             metrics_path: "/metrics".into(),
             allowed_hosts: vec![],
             mcp_auth_token: String::new(),
@@ -608,7 +621,37 @@ unknown_field = 42
         assert_eq!(config.mode, "both");
         assert_eq!(config.bind_addr, "127.0.0.1:8080");
         assert_eq!(config.http_path, "/mcp");
+        assert_eq!(config.ready_timeout_secs, 2);
         assert!(config.allowed_hosts.is_empty());
+    }
+
+    #[test]
+    fn env_override_ready_timeout() {
+        unsafe { std::env::set_var("MCP_READY_TIMEOUT_SECS", "7") };
+
+        let mut config = Config::default();
+        config.apply_env_overrides();
+
+        assert_eq!(config.transport.ready_timeout_secs, 7);
+
+        unsafe { std::env::remove_var("MCP_READY_TIMEOUT_SECS") };
+    }
+
+    #[test]
+    fn validate_rejects_zero_ready_timeout() {
+        let config = Config {
+            opengrok: OpengrokConfig {
+                base_url: "http://localhost:8080".into(),
+                ..Default::default()
+            },
+            transport: TransportConfig {
+                ready_timeout_secs: 0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+
+        assert!(matches!(config.validate(), Err(ConfigError::Validation(_))));
     }
 
     #[test]

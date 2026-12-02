@@ -133,6 +133,11 @@ health_path = "/healthz"
 # Environment: MCP_READY_PATH
 ready_path = "/readyz"
 
+# Maximum time to wait for one readiness probe, in seconds.
+# Applies only to /readyz; tool calls use opengrok.timeout_secs.
+# Environment: MCP_READY_TIMEOUT_SECS
+ready_timeout_secs = 2
+
 # URL path for Prometheus metrics endpoint (text/plain format).
 # Environment: MCP_METRICS_PATH
 metrics_path = "/metrics"
