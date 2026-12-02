@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project aims to
 follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **`/readyz` reports real OpenGrok readiness** — the endpoint now pings
+  OpenGrok and returns its version and last index time in a structured
+  `opengrok` object. It responds `503 Service Unavailable` when OpenGrok is
+  unreachable or the ping exceeds the probe budget; metadata failures yield
+  `null` fields without changing a successful `200`. Clients that parsed the
+  old `opengrok` string must read the new object fields.
+- **Readiness probe timeout** — new `transport.ready_timeout_secs` option
+  (environment `MCP_READY_TIMEOUT_SECS`, default `2` seconds).
+
 ## [1.3.0] — 2026-12-01
 
 ### Added

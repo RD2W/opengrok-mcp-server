@@ -179,11 +179,32 @@ Empty `allowed_hosts` accepts requests from any host.
 
 ## Health endpoints
 
-| Endpoint       | Behaviour                                                                                 |
-|----------------|-------------------------------------------------------------------------------------------|
-| `GET /healthz` | Always `200 OK` if the process is alive                                                   |
-| `GET /readyz`  | `200` when config is loaded and OpenGrok responds to a lightweight probe; `503` otherwise |
-| `GET /metrics` | Prometheus text format — request counters, latencies, cache hits/misses                   |
+| Endpoint       | Behaviour                                                                        |
+|----------------|----------------------------------------------------------------------------------|
+| `GET /healthz` | Always `200 OK` if the process is alive                                          |
+| `GET /readyz`  | `200` when the OpenGrok ping succeeds; `503` when it fails or times out          |
+| `GET /metrics` | Prometheus text format — request counters, latencies, cache hits/misses          |
+
+`/readyz` returns real OpenGrok data:
+
+```json
+{
+  "status": "ready",
+  "opengrok": {
+    "reachable": true,
+    "version": "1.14.11",
+    "index_time": "2026-07-25T02:16:48+00:00"
+  }
+}
+```
+
+When OpenGrok is unreachable or the ping exceeds the probe budget, the response
+is `503` with `"status": "not_ready"` and `"reachable": false`. Version and
+index-time are informational: if either call fails or times out, that field is
+`null`, the other fields are still returned, and the status stays `200` because
+the ping already proved reachability. The probe is bounded by
+`transport.ready_timeout_secs` (environment `MCP_READY_TIMEOUT_SECS`, default
+`2` seconds). It bypasses the result cache and the outbound rate limiter.
 
 ### Docker health check
 
