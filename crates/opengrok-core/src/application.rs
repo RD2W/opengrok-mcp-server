@@ -453,7 +453,7 @@ fn metadata_field(
 mod tests {
     use super::*;
 
-    fn test_service() -> (
+    pub(super) fn test_service() -> (
         OpengrokService<MockOpengrokRepository>,
         Arc<MockOpengrokRepository>,
     ) {

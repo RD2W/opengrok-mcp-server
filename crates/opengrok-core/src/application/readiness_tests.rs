@@ -3,19 +3,10 @@
 
 //! Readiness probe tests.
 
-use std::sync::Arc;
 use std::time::Duration;
 
+use super::tests::test_service;
 use super::*;
-
-fn test_service() -> (
-    OpengrokService<MockOpengrokRepository>,
-    Arc<MockOpengrokRepository>,
-) {
-    let repo = Arc::new(MockOpengrokRepository::new());
-    let service = OpengrokService::from_arc(repo.clone(), ServiceConfig::default());
-    (service, repo)
-}
 
 #[tokio::test]
 async fn readiness_returns_data_when_healthy() {
