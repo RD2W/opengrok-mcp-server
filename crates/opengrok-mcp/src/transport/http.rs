@@ -4,6 +4,7 @@
 //! Streamable HTTP transport via axum + rmcp StreamableHttpService.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::Router;
 use axum::extract::Request;
@@ -19,7 +20,7 @@ use rmcp::transport::streamable_http_server::{
 use subtle::ConstantTimeEq;
 
 use crate::config::Config;
-use crate::health::{health_handler, metrics_handler, ready_handler};
+use crate::health::{ReadyState, health_handler, metrics_handler, ready_handler};
 use crate::mcp::OpengrokServer;
 
 /// MCP token auth middleware: validates `Authorization: Bearer <token>`.
@@ -78,12 +79,18 @@ pub async fn run_http<R: OpengrokRepository + Send + Sync + 'static>(
 
     let mcp_routes = Router::new().nest_service(&http_path, mcp_service);
 
+    let ready_state = ReadyState {
+        service: service.clone(),
+        timeout: Duration::from_secs(config.transport.ready_timeout_secs),
+    };
+
     let app = build_app(
         mcp_routes,
         &health_path,
         &ready_path,
         &metrics_path,
         &config.transport.mcp_auth_token,
+        ready_state,
     );
 
     tracing::info!(%bind_addr, %http_path, "starting Streamable HTTP transport");
@@ -100,13 +107,17 @@ pub async fn run_http<R: OpengrokRepository + Send + Sync + 'static>(
 
 /// Builds the axum app: MCP routes (optionally token-protected) plus public
 /// health/ready/metrics endpoints.
-fn build_app(
+fn build_app<R>(
     mcp_routes: Router,
     health_path: &str,
     ready_path: &str,
     metrics_path: &str,
     mcp_auth_token: &str,
-) -> Router {
+    ready_state: ReadyState<R>,
+) -> Router
+where
+    R: OpengrokRepository + Send + Sync + 'static,
+{
     let mut mcp_routes = mcp_routes;
     if !mcp_auth_token.is_empty() {
         let token: Arc<str> = mcp_auth_token.into();
@@ -118,11 +129,15 @@ fn build_app(
         tracing::info!("MCP token auth enabled");
     }
 
+    let ready_route = Router::new()
+        .route(ready_path, get(ready_handler::<R>))
+        .with_state(ready_state);
+
     Router::new()
         .merge(mcp_routes)
         .route(health_path, get(health_handler))
-        .route(ready_path, get(ready_handler))
         .route(metrics_path, get(metrics_handler))
+        .merge(ready_route)
 }
 
 // ---------------------------------------------------------------------------
@@ -213,12 +228,21 @@ mod tests {
     async fn token_auth_protects_mcp_but_keeps_health_public() {
         use axum::body::Body;
         use axum::http::header::AUTHORIZATION;
+        use opengrok_core::application::ServiceConfig;
+        use opengrok_core::domain::MockOpengrokRepository;
+
+        let repo = Arc::new(MockOpengrokRepository::new());
+        let ready_state = ReadyState {
+            service: Arc::new(OpengrokService::from_arc(repo, ServiceConfig::default())),
+            timeout: Duration::from_secs(2),
+        };
         let app = build_app(
             Router::new().route("/mcp", get(|| async { "ok" })),
             "/healthz",
             "/readyz",
             "/metrics",
             "secret",
+            ready_state,
         );
 
         let health_no_token = app
@@ -254,3 +278,6 @@ mod tests {
         assert_eq!(mcp_with_token.status(), StatusCode::OK);
     }
 }
+
+#[cfg(test)]
+mod readiness_tests;

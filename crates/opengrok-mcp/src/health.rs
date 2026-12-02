@@ -7,11 +7,16 @@
 //! - `/readyz`  — readiness: checks that OpenGrok backend is reachable.
 //! - `/metrics` — Prometheus exposition format.
 
+use std::sync::Arc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use opengrok_core::application::OpengrokService;
+use opengrok_core::domain::OpengrokRepository;
 use serde_json::json;
 
 const METRIC_UP: &str = "opengrok_mcp_up";
@@ -91,6 +96,23 @@ impl HealthResponse {
     }
 }
 
+/// State shared by the readiness handler.
+pub struct ReadyState<R: OpengrokRepository> {
+    /// Application service used for the probe.
+    pub service: Arc<OpengrokService<R>>,
+    /// Upper bound for one readiness probe.
+    pub timeout: Duration,
+}
+
+impl<R: OpengrokRepository> Clone for ReadyState<R> {
+    fn clone(&self) -> Self {
+        Self {
+            service: Arc::clone(&self.service),
+            timeout: self.timeout,
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Axum handlers
 // ---------------------------------------------------------------------------
@@ -100,9 +122,32 @@ pub async fn health_handler() -> Json<serde_json::Value> {
     HealthResponse::ok()
 }
 
-/// Readiness handler — checks that OpenGrok backend is reachable.
-pub async fn ready_handler() -> Json<serde_json::Value> {
-    Json(json!({"status": "ready", "opengrok": "unknown"}))
+/// Readiness handler — checks that OpenGrok backend is reachable and reports
+/// its version and last index time.
+pub async fn ready_handler<R>(
+    State(state): State<ReadyState<R>>,
+) -> (StatusCode, Json<serde_json::Value>)
+where
+    R: OpengrokRepository + Send + Sync + 'static,
+{
+    let snapshot = state.service.readiness(state.timeout).await;
+    let status = if snapshot.reachable {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    };
+
+    (
+        status,
+        Json(json!({
+            "status": if snapshot.reachable { "ready" } else { "not_ready" },
+            "opengrok": {
+                "reachable": snapshot.reachable,
+                "version": snapshot.version,
+                "index_time": snapshot.index_time,
+            }
+        })),
+    )
 }
 
 /// Prometheus metrics exposition handler.
@@ -147,13 +192,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ready_returns_json() {
-        let resp = ready_handler().await;
-        assert_eq!(resp["status"], "ready");
-        assert!(resp["opengrok"].is_string());
-    }
-
-    #[tokio::test]
     async fn metrics_includes_counters() {
         metrics().record_tool_call();
         metrics().record_search();
@@ -175,3 +213,6 @@ mod tests {
         assert!(std::ptr::eq(m1, m2));
     }
 }
+
+#[cfg(test)]
+mod readiness_tests;
