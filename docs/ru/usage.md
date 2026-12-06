@@ -80,6 +80,7 @@ opengrok-mcp --version
 | `http_path`      | `MCP_HTTP_PATH`     | `"/mcp"`           | Путь эндпоинта MCP                                                                                            |
 | `health_path`    | `MCP_HEALTH_PATH`   | `"/healthz"`       | Эндпоинт живучести                                                                                            |
 | `ready_path`     | `MCP_READY_PATH`    | `"/readyz"`        | Эндпоинт готовности                                                                                           |
+| `ready_timeout_secs` | `MCP_READY_TIMEOUT_SECS` | `2`        | Бюджет проверки готовности в секундах (только для `/readyz`)                                                  |
 | `metrics_path`   | `MCP_METRICS_PATH`  | `"/metrics"`       | Эндпоинт метрик Prometheus                                                                                    |
 | `allowed_hosts`  | `MCP_ALLOWED_HOSTS` | `[]`               | Разрешённые значения заголовка Host (через запятую в env; защита от DNS rebinding)                            |
 | `mcp_auth_token` | `MCP_AUTH_TOKEN`    | `""`               | Bearer-токен для аутентификации MCP-эндпоинта (пустая строка = отключено). Можно задать в TOML или через env. |

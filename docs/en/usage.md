@@ -79,6 +79,7 @@ Credentials are never stored in the config file — only the env var names.
 | `http_path`      | `MCP_HTTP_PATH`     | `"/mcp"`           | MCP endpoint path                                                                     |
 | `health_path`    | `MCP_HEALTH_PATH`   | `"/healthz"`       | Liveness endpoint                                                                     |
 | `ready_path`     | `MCP_READY_PATH`    | `"/readyz"`        | Readiness endpoint                                                                    |
+| `ready_timeout_secs` | `MCP_READY_TIMEOUT_SECS` | `2`        | Readiness probe budget in seconds (applies only to `/readyz`)                         |
 | `metrics_path`   | `MCP_METRICS_PATH`  | `"/metrics"`       | Prometheus metrics endpoint                                                           |
 | `allowed_hosts`  | `MCP_ALLOWED_HOSTS` | `[]`               | Allowed Host header values (comma-separated in env; DNS rebinding protection)         |
 | `mcp_auth_token` | `MCP_AUTH_TOKEN`    | `""`               | Bearer token for MCP endpoint auth (empty = disabled). Can be set in TOML or via env. |
