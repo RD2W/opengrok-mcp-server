@@ -15,7 +15,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `null` fields without changing a successful `200`. Clients that parsed the
   old `opengrok` string must read the new object fields.
 - **Readiness probe timeout** — new `transport.ready_timeout_secs` option
-  (environment `MCP_READY_TIMEOUT_SECS`, default `2` seconds).
+  (environment `MCP_READY_TIMEOUT_SECS`, default `2` seconds). Invalid values
+  are logged and fall back to the default.
 
 ## [1.3.0] — 2026-12-01
 

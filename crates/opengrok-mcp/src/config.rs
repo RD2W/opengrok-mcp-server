@@ -227,10 +227,14 @@ impl Config {
         if let Ok(val) = std::env::var("MCP_READY_PATH") {
             self.transport.ready_path = val;
         }
-        if let Ok(val) = std::env::var("MCP_READY_TIMEOUT_SECS")
-            && let Ok(v) = val.parse::<u64>()
-        {
-            self.transport.ready_timeout_secs = v;
+        if let Ok(val) = std::env::var("MCP_READY_TIMEOUT_SECS") {
+            match val.parse::<u64>() {
+                Ok(v) => self.transport.ready_timeout_secs = v,
+                Err(_) => tracing::warn!(
+                    value = %val,
+                    "invalid MCP_READY_TIMEOUT_SECS; expected an integer number of seconds"
+                ),
+            }
         }
         if let Ok(val) = std::env::var("MCP_METRICS_PATH") {
             self.transport.metrics_path = val;
